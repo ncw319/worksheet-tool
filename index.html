@@ -249,8 +249,8 @@
       <div class="form-group">
         <label>選擇 AI 模型</label>
         <select id="model">
-          <option value="qwen3.6-plus" selected>qwen3.6-plus（通義千問 3.6 Plus）</option>
-          <option value="gemini-3.5-flash">gemini-3.5-flash（Google Gemini 3.5 Flash）</option>
+          <option value="qwen3.7-plus" selected>qwen3.7-plus（通義千問 3.7 Plus）</option>
+          <option value="gemini-3.7-flash">gemini-3.7-flash（Google Gemini 3.7 Flash）</option>
         </select>
         <div id="modelHint" class="model-hint"></div>
       </div>
@@ -777,12 +777,12 @@ let generatedContent = '';
 let outputFormat = 'html';
 
 const MODEL_HINTS = {
-  'qwen3.6-plus': {
-    text: 'qwen3.6-plus：阿里巴巴通義千問 3.6 Plus，擅長中文理解與生成，適合語文、人文科目工作紙。',
+  'qwen3.7-plus': {
+    text: 'qwen3.7-plus：阿里巴巴通義千問 3.6 Plus，擅長中文理解與生成，適合語文、人文科目工作紙。',
     warning: false
   },
-  'gemini-3.5-flash': {
-    text: 'gemini-3.5-flash：Google Gemini 3.5 Flash，支援視覺與多模態，反應快、適合一般工作紙。',
+  'gemini-3.7-flash': {
+    text: 'gemini-3.7-flash：Google Gemini 3.7 Flash，支援視覺與多模態，反應快、適合一般工作紙。',
     warning: false
   }
 };
