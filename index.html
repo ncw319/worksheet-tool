@@ -250,7 +250,7 @@
         <label>選擇 AI 模型</label>
         <select id="model">
           <option value="gemini-3.7-flash" selected>gemini-3.7-flash（Google Gemini 3.7 Flash）</option>
-          <option value="qwen3.8-max-el">qwen3.8-max-el（通義千問 3.8 Max）</option>
+          <option value="qwen3.7-plus">qwen3.7-plus（通義千問 3.7）</option>
         </select>
         <div id="modelHint" class="model-hint"></div>
       </div>
@@ -777,8 +777,8 @@ let generatedContent = '';
 let outputFormat = 'html';
 
 const MODEL_HINTS = {
-  'qwen3.8-max-el': {
-    text: 'qwen3.8-max-el：阿里巴巴通義千問 3.8 Max，擅長中文理解與生成，適合語文、人文科目工作紙。',
+  'qwen3.7-plus': {
+    text: 'qwen3.7-plus：阿里巴巴通義千問 3.7，擅長中文理解與生成，適合語文、人文科目工作紙。',
     warning: false
   },
   'gemini-3.7-flash': {
