@@ -1294,9 +1294,19 @@ async function buildDocxBlob(html) {
     styles: {
       default: {
         document: {
-          run: { font: 'Microsoft JhengHei', size: 21 },
+          run: { font: 'Microsoft JhengHei', size: 21, color: '000000' },
         },
       },
+      paragraphStyles: [
+        { id: 'Normal',   name: 'Normal',   quickFormat: true, run: { font: 'Microsoft JhengHei', size: 21, color: '000000' } },
+        { id: 'Heading1', name: 'Heading 1', basedOn: 'Normal', next: 'Normal', quickFormat: true, run: { font: 'Microsoft JhengHei', size: 32, bold: true, color: '000000' } },
+        { id: 'Heading2', name: 'Heading 2', basedOn: 'Normal', next: 'Normal', quickFormat: true, run: { font: 'Microsoft JhengHei', size: 28, bold: true, color: '000000' } },
+        { id: 'Heading3', name: 'Heading 3', basedOn: 'Normal', next: 'Normal', quickFormat: true, run: { font: 'Microsoft JhengHei', size: 24, bold: true, color: '000000' } },
+        { id: 'Heading4', name: 'Heading 4', basedOn: 'Normal', next: 'Normal', quickFormat: true, run: { font: 'Microsoft JhengHei', size: 22, bold: true, color: '000000' } },
+        { id: 'Heading5', name: 'Heading 5', basedOn: 'Normal', next: 'Normal', quickFormat: true, run: { font: 'Microsoft JhengHei', size: 21, bold: true, color: '000000' } },
+        { id: 'Heading6', name: 'Heading 6', basedOn: 'Normal', next: 'Normal', quickFormat: true, run: { font: 'Microsoft JhengHei', size: 21, bold: true, color: '000000' } },
+        { id: 'Hyperlink', name: 'Hyperlink', run: { color: '000000', underline: {} } },
+      ],
     },
     sections: [{
       properties: {
@@ -1309,7 +1319,20 @@ async function buildDocxBlob(html) {
     }],
   });
 
-  return await Packer.toBlob(doc);
+  // docx.js 會先生成一份帶藍色的內建 Heading 定義，我們的覆蓋排在後面被 Word 忽略。
+  // 直接用 JSZip 修補 styles.xml，把所有非黑色顏色強制改為 000000。
+  const rawBlob = await Packer.toBlob(doc);
+  const zip = await JSZip.loadAsync(rawBlob);
+  // 修補 styles.xml：把所有非黑色顏色改為黑色
+  const stylesXml = await zip.file('word/styles.xml').async('string');
+  const patchedStyles = stylesXml.replace(/<w:color w:val="(?!000000)[^"]+"/g, '<w:color w:val="000000"');
+  zip.file('word/styles.xml', patchedStyles);
+  // 修補 document.xml：把所有彩色 shading 背景改為白色（保留 auto）
+  const docXml = await zip.file('word/document.xml').async('string');
+  const patchedDoc = docXml.replace(/<w:shd\b([^/]*?)w:fill="(?!auto|FFFFFF|ffffff)[^"]*"([^/]*?)\/>/g,
+    '<w:shd$1w:fill="FFFFFF"$2/>');
+  zip.file('word/document.xml', patchedDoc);
+  return await zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
 }
 
 // HTML → docx.js Paragraph/Table 陣列
@@ -1473,11 +1496,6 @@ function blockToDocxParagraph(node, ctx, tag) {
     if (tw) { spacing.before = tw; }
   }
   paraOpts.spacing = spacing;
-
-  if (cssProps['background-color']) {
-    const hex = cssColorToHex(cssProps['background-color']);
-    if (hex) paraOpts.shading = { type: ShadingType.CLEAR, fill: hex };
-  }
 
   if (cssProps['border-left']) {
     const m = cssProps['border-left'].match(/(\d+)\s*px\s*(?:solid|dashed|double)?\s*(#[0-9a-f]{3,6}|[a-z]+)/i);
@@ -1714,7 +1732,7 @@ function textToDocxPlainRuns(text, ctx) {
   if (!text) return [];
   // 若文字純為空白且包含換行（HTML 格式化縮排），直接回傳空陣列
   if (/[\n\r]/.test(text) && /^[\s\u00A0]*$/.test(text)) return [];
-  const opts = {};
+  const opts = { color: '000000' };
   if (ctx.bold) opts.bold = true;
   if (ctx.italic) opts.italic = true;
   if (ctx.underline) opts.underline = {};
@@ -1923,11 +1941,6 @@ function tableToDocx(node, ctx) {
         cellChildren.push(new Paragraph({}));
       }
       const cellOpts = { children: cellChildren };
-      const tdCss = resolveStyle(td);
-      if (tdCss['background-color']) {
-        const hex = cssColorToHex(tdCss['background-color']);
-        if (hex) cellOpts.shading = { type: lib.ShadingType.CLEAR, fill: hex };
-      }
       cells.push(new TableCell(cellOpts));
     }
     if (cells.length) rows.push(new TableRow({ children: cells }));
