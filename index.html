@@ -8,6 +8,8 @@
 <script src="https://cdn.jsdelivr.net/npm/file-saver@2.0.5/dist/FileSaver.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js"></script>
+<!-- html2pdf：生成 A4 PDF 下載 -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 <!-- LaTeX → MathML 轉換（公式核心） -->
 <script src="https://cdn.jsdelivr.net/npm/temml@0.10.24/dist/temml.min.js"></script>
 <!-- MathJax：預覽區渲染公式 -->
@@ -98,9 +100,9 @@
   .progress-area .error { color: #f48771; }
   .progress-area .step { color: #569cd6; font-weight: bold; }
   .preview-area {
-    border: 2px solid #ddd; border-radius: 8px; padding: 16px;
-    min-height: 300px; max-height: 500px; overflow-y: auto;
-    background: white;
+    border: 2px solid #ddd; border-radius: 8px; padding: 8px;
+    min-height: 300px; height: 75vh; overflow: hidden;
+    background: #fff;
   }
   .progress-bar {
     width: 100%; height: 8px; background: #eee; border-radius: 4px;
@@ -491,7 +493,8 @@
 
       <div class="download-buttons" id="downloadButtons" style="display:none;">
         <button onclick="downloadHtml()">💾 下載 HTML 文件</button>
-        <button onclick="downloadDocxFromHtml()">📄 轉為 DOCX</button>
+        <button onclick="downloadPdf()">📕 下載 PDF（A4）</button>
+        <button onclick="downloadDocxFromHtml()">📄 轉為 DOCX（A4）</button>
         <button onclick="copyOutput()">📋 複製 HTML</button>
         <button onclick="copyAllOutput()">📋 複製所有輸出</button>
         <button onclick="printOutput()">🖨️ 列印</button>
@@ -959,8 +962,8 @@ async function generateWorksheet() {
     const allImages = [...refImages, ...formatImages];
 
     // 建立 prompt
-    const isMathSubject = MATH_SUBJECTS.includes(subject);
-    const mathPromptBlock = isMathSubject ? `
+    const subjectNeedsLatex = MATH_SUBJECTS.includes(subject);
+    const mathPromptBlock = subjectNeedsLatex ? `
 【數學公式格式 — 非常重要】
 8. 所有數學公式、化學方程式、物理符號必須使用 LaTeX 語法：
    - 行內公式用單一美元符號包圍：$x^2 + y^2 = r^2$、$\\frac{a}{b}$、$\\sqrt{2}$
@@ -995,12 +998,13 @@ async function generateWorksheet() {
 4. 必須包含完整答案及解析（在工作紙末段「教師參考答案」部分）
 5. 輸出格式為純 HTML（包含適當的 <style> 美化），不要使用 markdown
 6. HTML 應包含：學校標題、工作紙資訊區、題目區、答案區（用 page-break-before:always 分頁）
-7. 使用適合列印的版面（A4，正體字）
+7. 使用適合列印的 A4 版面：白底黑字、正體字；不要任何背景色、漸層、彩色橫幅或色塊；框線只用黑色或淺灰
 ${mathPromptBlock}
 11. 嚴禁在 HTML 中引用任何外部 JavaScript 函式庫或 CDN（包括但不限於 polyfill.io、cdn.jsdelivr.net、unpkg.com、cdnjs 等）；所有 <script> 標籤一律不要輸出，公式渲染由系統自動處理
 12. 嚴禁使用 <iframe>、<object>、<embed> 等嵌入標籤，嚴禁使用 on* 事件處理器（onclick、onload 等）
 13. 輸出的 HTML 中絕對不要包含 <\/script> 字串，所有腳本標籤一律省略
-14. 【禁止附帶來源／參考資料】：嚴禁在 HTML 之後輸出任何「Sources:」「References」「參考資料」等章節或链接列表；輸出以 </html> 結束，之後不要加任何文字`;
+14. 【禁止附帶來源／參考資料】：嚴禁在 HTML 之後輸出任何「Sources:」「References」「參考資料」等章節或链接列表；輸出以 </html> 結束，之後不要加任何文字
+	15. CSS 禁止 background、background-color、linear-gradient 及彩色主題；文字一律黑色`;
 
     const userPrompt = `請為以下要求生成工作紙：
 
@@ -1157,41 +1161,41 @@ ${formatContent ? '【格式參考（請仿照排版風格）】' + formatConten
     // 修正 display math 誤用：AI 常將句子中的變數/條件寫成 $$...$$ 導致句子碎裂
     htmlContent = fixDisplayMathInFlowingText(htmlContent);
     htmlContent = sanitizeHtmlForPreview(htmlContent);
+    htmlContent = neutralizeTheme(htmlContent);
     generatedContent = htmlContent;
 
+    const isMathSubjectNow = isMathSubject();
     // 預覽（已清洗外部 script，僅保留 MathJax 注入）
     const preview = document.getElementById('previewArea');
     const iframe = document.createElement('iframe');
-    iframe.style.cssText = 'width:100%;aspect-ratio:210/297;height:auto;max-height:90vh;border:none;box-shadow:0 2px 12px rgba(0,0,0,0.15);';
+    iframe.style.cssText = 'width:100%;height:100%;border:none;border-radius:4px;background:#d8dbe2;';
     preview.innerHTML = '';
     preview.appendChild(iframe);
     const idoc = iframe.contentDocument;
 
-    // 數學類科目才注入 MathJax 渲染 LaTeX 公式
-    const isMathSubjectNow = MATH_SUBJECTS.includes(subject);
-    let previewHtml = htmlContent;
-    if (isMathSubjectNow) {
-      // 把 MathJax config 與腳本注入到 HTML 字串中（在 </head> 前），
-      // 確保 MathJax 在文件解析時就能讀到 config 並自動排版
-      const mathjaxSnippet =
-        '<script>window.MathJax = { tex: { inlineMath: [["$","$"],["\\\\(","\\\\)"]], displayMath: [["$$","$$"],["\\\\[","\\\\]"]] }, svg: { fontCache: "global" }, startup: { typeset: true } };<\/script>' +
-        '<script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"><\/script>';
-      if (/<\/head>/i.test(previewHtml)) {
-        previewHtml = previewHtml.replace(/<\/head>/i, mathjaxSnippet + '</head>');
-      } else if (/<body[^>]*>/i.test(previewHtml)) {
-        previewHtml = previewHtml.replace(/<body[^>]*>/i, m => m + mathjaxSnippet);
-      } else {
-        previewHtml = mathjaxSnippet + previewHtml;
-      }
-    }
-
+    let previewHtml = prepareWorksheetHtml(injectMathJax(htmlContent), 'preview');
     idoc.open();
     idoc.write(previewHtml);
     idoc.close();
 
+    // A4 頁面自動縮放以配合預覽寬度
+    try {
+      const fitPreview = () => {
+        try {
+          const iw = iframe.clientWidth || preview.clientWidth;
+          const pageW = Math.round(210 * 96 / 25.4); // A4 闊 ≈ 794px
+          const z = Math.min(1, (iw - 24) / pageW);
+          idoc.documentElement.style.zoom = z;
+        } catch (e) {}
+      };
+      setTimeout(fitPreview, 100);
+      setTimeout(fitPreview, 1500);
+      window.addEventListener('resize', fitPreview);
+    } catch (e) {}
+
     log(isMathSubjectNow
-      ? '✅ 完成！可下載 HTML 文件，或點擊「轉為 DOCX」生成含 Word 原生方程式的 DOCX'
-      : '✅ 完成！可下載 HTML 文件，或點擊「轉為 DOCX」轉換格式', 'success');
+      ? '✅ 完成！可下載 A4 版面的 HTML / PDF 文件，或點擊「轉為 DOCX」生成含 Word 原生方程式的 DOCX'
+      : '✅ 完成！可下載 A4 版面的 HTML / PDF 文件，或點擊「轉為 DOCX」轉換格式', 'success');
     setProgress(100);
     document.getElementById('downloadButtons').style.display = 'flex';
 
@@ -1211,82 +1215,248 @@ function downloadOutput() {
 
 function downloadHtml() {
   if (!generatedContent) return;
-  const grade = document.getElementById('grade').value;
-  const subject = document.getElementById('subject').value;
-  const topic = document.getElementById('topic').value;
-  const filename = `${grade}_${subject}_${topic}_工作紙.html`;
+  const filename = worksheetFilename('html');
+  const htmlToSave = prepareWorksheetHtml(injectMathJax(generatedContent), 'export');
+  saveAs(new Blob([htmlToSave], {type: 'text/html;charset=utf-8'}), filename);
+  log('💾 已下載 HTML 文件（A4 白底黑字）：' + filename, 'success');
+}
 
-  // 數學類科目：注入 MathJax，使下載的 HTML 在瀏覽器打開時能正確渲染公式
-  let htmlToSave = generatedContent;
-  if (MATH_SUBJECTS.includes(subject)) {
-    const mathjaxSnippet =
-      '<script>window.MathJax = { tex: { inlineMath: [["$","$"],["\\\\(","\\\\)"]], displayMath: [["$$","$$"],["\\\\[","\\\\]"]] }, svg: { fontCache: "global" } };<\/script>' +
-      '<script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"><\/script>';
-    if (/<\/head>/i.test(htmlToSave)) {
-      htmlToSave = htmlToSave.replace(/<\/head>/i, mathjaxSnippet + '</head>');
-    } else {
-      htmlToSave = mathjaxSnippet + htmlToSave;
-    }
+async function downloadPdf() {
+  if (!generatedContent) return;
+  const filename = worksheetFilename('pdf');
+  if (typeof html2pdf === 'undefined') {
+    log('❌ html2pdf 函式庫未載入，請檢查網絡連線後重試', 'error');
+    return;
   }
-
-  const blob = new Blob([htmlToSave], {type: 'text/html;charset=utf-8'});
-  saveAs(blob, filename);
-  log('💾 已下載 HTML 文件：' + filename, 'success');
+  try {
+    log('⚙️ 正在生成 A4 PDF（與 HTML 同一版面）...', 'step');
+    const pdfHtml = prepareWorksheetHtml(
+      injectMathJax(generatedContent, { fontCache: 'none' }),
+      'pdf'
+    );
+    const iframe = document.createElement('iframe');
+    iframe.style.cssText = 'position:fixed;left:-10000px;top:0;width:794px;height:1123px;border:none;background:#fff;';
+    document.body.appendChild(iframe);
+    const idoc = iframe.contentDocument;
+    idoc.open();
+    idoc.write(pdfHtml);
+    idoc.close();
+    await waitForIframeReady(iframe);
+    // html2canvas 只複製 body 元素，<head> 的覆蓋樣式表常不隨行；
+    // 因此在截圖前直接以 inline !important 強制白底黑字，確保不依賴樣式表串接
+    forceWhiteInline(idoc);
+    await html2pdf().set({
+      margin: 0,
+      filename: filename,
+      image: { type: 'jpeg', quality: 0.98 },
+      html2canvas: {
+        scale: 2,
+        useCORS: true,
+        backgroundColor: '#ffffff',
+        scrollX: 0,
+        scrollY: 0,
+        windowWidth: 794
+      },
+      jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+      pagebreak: { mode: ['css', 'legacy'] }
+    }).from(idoc.body).save();
+    iframe.remove();
+    log('💾 已下載 A4 PDF 文件：' + filename, 'success');
+  } catch (err) {
+    log('❌ PDF 下載失敗: ' + err.message, 'error');
+    console.error(err);
+  }
 }
 
 function downloadDocxFromHtml() {
   if (!generatedContent) return;
-  const grade = document.getElementById('grade').value;
-  const subject = document.getElementById('subject').value;
-  const topic = document.getElementById('topic').value;
-  const filename = `${grade}_${subject}_${topic}_工作紙`;
-  downloadDocx(filename);
+  downloadDocx(worksheetFilename().replace(/\.html$/i, ''));
 }
 
 async function downloadDocx(filename) {
   try {
-    // 依當前科目決定是否啟用 LaTeX→OMML 公式轉換
-    const subject = document.getElementById('subject').value;
-    MATH_SUBJECT_ACTIVE = MATH_SUBJECTS.includes(subject);
-    if (MATH_SUBJECT_ACTIVE) {
-      log('⚙️ 正在轉換為 Word 格式（LaTeX → 原生方程式 OMML）...', 'step');
-    } else {
-      log('⚙️ 正在轉換為 Word 格式（純文字模式，不轉公式）...', 'step');
-    }
+    MATH_SUBJECT_ACTIVE = isMathSubject();
+    log(MATH_SUBJECT_ACTIVE
+      ? '⚙️ 正在轉換為 Word（A4 白底黑字，LaTeX → 原生方程式）...'
+      : '⚙️ 正在轉換為 Word（A4 白底黑字）...', 'step');
     const blob = await buildDocxBlob(generatedContent);
     saveAs(blob, filename + '.docx');
-    log(MATH_SUBJECT_ACTIVE
-      ? '💾 已下載 DOCX 文件（含 Word 原生方程式，可點擊編輯）'
-      : '💾 已下載 DOCX 文件', 'success');
+    log('💾 已下載 DOCX 文件（A4，與 HTML 同版面）', 'success');
   } catch (err) {
     log('❌ DOCX 下載失敗: ' + err.message, 'error');
     console.error(err);
   }
 }
 
-// ============ DOCX 生成（使用 docx.js API，自動產生結構正確的 OOXML）============
-// 全域 CSS 樣式表（從 <style> 解析）
-let GLOBAL_CSS_MAP = {};
-// 是否啟用 LaTeX→OMML 公式轉換（僅數學類科目）
-let MATH_SUBJECT_ACTIVE = false;
-const MATH_SUBJECTS = ['數學', '數學（延伸部分 – 單元二）', '物理', '化學'];
+function worksheetFilename(ext) {
+  const grade = document.getElementById('grade').value;
+  const subject = document.getElementById('subject').value;
+  const topic = document.getElementById('topic').value;
+  return `${grade}_${subject}_${topic}_工作紙` + (ext ? '.' + ext : '');
+}
 
-// docx.js 别名（庫載入後存在全域 docx）
-const D = () => (typeof docx !== 'undefined') ? docx : (typeof window !== 'undefined' ? window.docx : null);
+const MATH_SUBJECTS = ['數學', '數學（延伸部分 – 單元二）', '物理', '化學'];
+const A4_MARGIN_MM = 15;
+const A4_TWIP_W = 11906;
+const A4_TWIP_H = 16838;
+const A4_TWIP_MARGIN = 850;
+const A4_CONTENT_TWIP = A4_TWIP_W - A4_TWIP_MARGIN * 2; // 內容區可用寬度（twips）
+let MATH_SUBJECT_ACTIVE = false;
+let GLOBAL_CSS_MAP = {};
+
+function isMathSubject() {
+  return MATH_SUBJECTS.includes(document.getElementById('subject').value);
+}
+
+function D() {
+  return (typeof docx !== 'undefined') ? docx : (typeof window !== 'undefined' ? window.docx : null);
+}
+
+function insertBeforeHeadClose(html, snippet) {
+  if (/<\/head>/i.test(html)) return html.replace(/<\/head>/i, snippet + '</head>');
+  if (/<body[^>]*>/i.test(html)) return html.replace(/<body[^>]*>/i, m => m + snippet);
+  return snippet + html;
+}
+
+function injectMathJax(html, opts) {
+  if (!isMathSubject()) return html;
+  const fontCache = (opts && opts.fontCache) || 'global';
+  const snippet =
+    '<script>window.MathJax = { tex: { inlineMath: [["$","$"],["\\\\(","\\\\)"]], displayMath: [["$$","$$"],["\\\\[","\\\\]"]] }, svg: { fontCache: "' + fontCache + '" }, startup: { typeset: true } };<\/script>' +
+    '<script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"><\/script>';
+  return insertBeforeHeadClose(html, snippet);
+}
+
+async function waitForIframeReady(iframe) {
+  const win = iframe.contentWindow;
+  if (isMathSubject()) {
+    const deadline = Date.now() + 30000;
+    while (Date.now() < deadline && !(win.MathJax && win.MathJax.startup && win.MathJax.startup.promise)) {
+      await new Promise(r => setTimeout(r, 200));
+    }
+    try {
+      if (win.MathJax && win.MathJax.startup && win.MathJax.startup.promise) {
+        await win.MathJax.startup.promise;
+      }
+    } catch (e) {}
+    await new Promise(r => setTimeout(r, 400));
+  } else {
+    await new Promise(r => setTimeout(r, 300));
+  }
+}
+
+// 依括號深度切割宣告，避免 url(...)、linear-gradient(...) 內的分號被誤切
+function splitCssDeclarations(text) {
+  const decls = [];
+  let buf = '';
+  let depth = 0;
+  const s = String(text || '');
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '(') depth++;
+    else if (c === ')') depth = Math.max(0, depth - 1);
+    if (c === ';' && depth === 0) { decls.push(buf); buf = ''; }
+    else buf += c;
+  }
+  if (buf.trim()) decls.push(buf);
+  return decls;
+}
+
+function sanitizeCssDecls(text) {
+  return splitCssDeclarations(text).map(d => {
+    const idx = d.indexOf(':');
+    if (idx < 0) return d.trim() ? d : '';
+    const key = d.slice(0, idx).trim().toLowerCase();
+    if (!key) return '';
+    if (key === 'color' || key === 'box-shadow' || key === 'text-shadow') return '';
+    if (key === 'background' || key.indexOf('background') === 0) return '';
+    return d;
+  }).filter(d => d && d.trim()).join(';');
+}
+
+// 逐字元配對花括號，正確處理 @media 等巢狀 at-rule；
+// 對每個「宣告區塊」（不含子區塊者）套用 sanitizeCssDecls，剝掉背景/顏色/陰影。
+function sanitizeCssBlock(css) {
+  css = String(css || '').replace(/\/\*[\s\S]*?\*\//g, '');
+  let out = '';
+  let i = 0;
+  const n = css.length;
+  while (i < n) {
+    const open = css.indexOf('{', i);
+    if (open < 0) { out += css.slice(i); break; }
+    // 配對對應的閉合括號
+    let depth = 1;
+    let j = open + 1;
+    while (j < n && depth > 0) {
+      if (css[j] === '{') depth++;
+      else if (css[j] === '}') depth--;
+      j++;
+    }
+    const prelude = css.slice(i, open + 1);
+    const inner = css.slice(open + 1, j - 1);
+    out += prelude;
+    if (/\{/.test(inner)) {
+      // at-rule 包裹（如 @media）：遞迴處理內部
+      out += sanitizeCssBlock(inner);
+    } else {
+      out += sanitizeCssDecls(inner);
+    }
+    out += '}';
+    i = j;
+  }
+  return out;
+}
+
+function neutralizeTheme(html) {
+  let s = String(html || '');
+  s = s.replace(/<style\b([^>]*)>([\s\S]*?)<\/style>/gi, (m, attrs, css) => {
+    if (/\bid\s*=\s*["']?(printTheme|a4sheet|printWhite)\b/i.test(attrs)) return m;
+    return '<style' + attrs + '>' + sanitizeCssBlock(css) + '</style>';
+  });
+  s = s.replace(/\sstyle\s*=\s*(["'])([\s\S]*?)\1/gi, (m, q, style) => {
+    const cleaned = sanitizeCssDecls(style);
+    return cleaned ? ' style=' + q + cleaned + q : '';
+  });
+  const theme =
+    '<style id="printTheme">' +
+    'html,body{background:#fff !important;background-color:#fff !important;background-image:none !important;color:#000 !important;}' +
+    'body *{background:transparent !important;background-color:transparent !important;background-image:none !important;' +
+      'color:#000 !important;text-shadow:none !important;box-shadow:none !important;}' +
+    'a{color:#000 !important;text-decoration:underline;}' +
+    '</style>';
+  return insertBeforeHeadClose(s, theme);
+}
+
+function buildA4Css(variant) {
+  let css =
+    '@page{size:A4 portrait;margin:0;}' +
+    'html{background:#fff;}' +
+    'body{width:210mm !important;max-width:210mm !important;min-height:297mm;' +
+      'margin:0 auto !important;padding:' + A4_MARGIN_MM + 'mm !important;' +
+      'box-sizing:border-box;background:#fff !important;color:#000 !important;}' +
+    'h1,h2,h3{page-break-after:avoid;}' +
+    'table,figure,.question,.sub-question{page-break-inside:avoid;}' +
+    'table{border-collapse:collapse;}' +
+    'img,svg{max-width:100%;}';
+  if (variant === 'preview') {
+    css += 'html{background:#d8dbe2 !important;padding:14px 0;}' +
+      'body{box-shadow:0 3px 14px rgba(0,0,0,0.28);margin:0 auto 24px auto !important;}';
+  }
+  return css;
+}
+
+function prepareWorksheetHtml(html, variant) {
+  return insertBeforeHeadClose(neutralizeTheme(html), '<style id="a4sheet">' + buildA4Css(variant) + '</style>');
+}
 
 async function buildDocxBlob(html) {
   const lib = D();
-  if (!lib) {
-    throw new Error('docx 函式庫未載入，請確認網絡連線後重新開啟此工具');
-  }
-  if (typeof temml === 'undefined') {
+  if (!lib) throw new Error('docx 函式庫未載入，請確認網絡連線後重新開啟此工具');
+  if (MATH_SUBJECT_ACTIVE && typeof temml === 'undefined') {
     log('⚠️ temml 函式庫未載入，公式將以純文字顯示', 'thinking');
   }
-
-  log('📄 解析 HTML 結構...', 'info');
+  log('📄 解析 HTML 結構（白底黑字、保留框線與表格）...', 'info');
   const children = htmlToDocxChildren(html);
-  log('🔢 轉換 LaTeX 公式為 Word 原生方程式 (OMML)...', 'info');
-
   const { Document, Packer } = lib;
   const doc = new Document({
     creator: '黃楚標中學 AI 工作紙生成工具',
@@ -1294,25 +1464,40 @@ async function buildDocxBlob(html) {
     styles: {
       default: {
         document: {
-          run: { font: 'Microsoft JhengHei', size: 21 },
+          run: { font: 'Microsoft JhengHei', size: 21, color: '000000' },
         },
       },
+      // Word 要求必須存在 Normal 段落樣式，否則判定檔案損壞而拒絕開啟
+      paragraphStyles: [
+        { id: 'Normal',   name: 'Normal',   quickFormat: true, run: { font: 'Microsoft JhengHei', size: 21, color: '000000' } },
+        { id: 'Heading1', name: 'Heading 1', basedOn: 'Normal', next: 'Normal', quickFormat: true, run: { font: 'Microsoft JhengHei', size: 32, bold: true, color: '000000' } },
+        { id: 'Heading2', name: 'Heading 2', basedOn: 'Normal', next: 'Normal', quickFormat: true, run: { font: 'Microsoft JhengHei', size: 28, bold: true, color: '000000' } },
+        { id: 'Heading3', name: 'Heading 3', basedOn: 'Normal', next: 'Normal', quickFormat: true, run: { font: 'Microsoft JhengHei', size: 24, bold: true, color: '000000' } },
+        { id: 'Heading4', name: 'Heading 4', basedOn: 'Normal', next: 'Normal', quickFormat: true, run: { font: 'Microsoft JhengHei', size: 22, bold: true, color: '000000' } },
+        { id: 'Heading5', name: 'Heading 5', basedOn: 'Normal', next: 'Normal', quickFormat: true, run: { font: 'Microsoft JhengHei', size: 21, bold: true, color: '000000' } },
+        { id: 'Heading6', name: 'Heading 6', basedOn: 'Normal', next: 'Normal', quickFormat: true, run: { font: 'Microsoft JhengHei', size: 21, bold: true, color: '000000' } },
+        { id: 'Hyperlink', name: 'Hyperlink', basedOn: 'DefaultParagraphFont', run: { color: '000000', underline: {} } },
+      ],
     },
     sections: [{
       properties: {
         page: {
-          size: { width: 11906, height: 16838 }, // A4
-          margin: { top: 1134, right: 1134, bottom: 1134, left: 1134 },
+          size: { width: A4_TWIP_W, height: A4_TWIP_H },
+          margin: { top: A4_TWIP_MARGIN, right: A4_TWIP_MARGIN, bottom: A4_TWIP_MARGIN, left: A4_TWIP_MARGIN },
         },
       },
       children: children,
     }],
   });
-
   return await Packer.toBlob(doc);
 }
 
-// HTML → docx.js Paragraph/Table 陣列
+const BLOCK_TAGS = {
+  p: 1, div: 1, h1: 1, h2: 1, h3: 1, h4: 1, h5: 1, h6: 1,
+  section: 1, article: 1, header: 1, footer: 1, blockquote: 1,
+  table: 1, ul: 1, ol: 1, hr: 1, figure: 1, pre: 1, main: 1, aside: 1
+};
+
 function htmlToDocxChildren(html) {
   const raw = String(html || '')
     .replace(/```html\s*/gi, '')
@@ -1320,233 +1505,144 @@ function htmlToDocxChildren(html) {
     .replace(/<script[\s\S]*?<\/script>/gi, '');
   GLOBAL_CSS_MAP = parseStylesheet(raw);
   const cleaned = raw.replace(/<style[\s\S]*?<\/style>/gi, '');
-  const doc = new DOMParser().parseFromString(cleaned, 'text/html');
+  const parsed = new DOMParser().parseFromString(cleaned, 'text/html');
   const lib = D();
-  const { Paragraph, TextRun, Table } = lib;
+  const { Paragraph, Table } = lib;
   const children = [];
-  // 顶層行內 runs 緩衝：遇到區塊元素就 flush 成段落
   let inlineBuffer = [];
   const flushInline = () => {
     if (inlineBuffer.length) {
-      children.push(new Paragraph({ children: inlineBuffer }));
+      children.push(new Paragraph({ children: inlineBuffer, spacing: { after: 80, line: 320, lineRule: 'auto' } }));
       inlineBuffer = [];
     }
   };
-  for (const node of Array.from(doc.body.childNodes)) {
-    // 純空白文字節點或 br：跳過（避免產生裸 run）
-    if (node.nodeType === Node.TEXT_NODE) {
-      const txt = node.textContent;
-      if (!txt || !txt.trim()) continue;
-      // 有內容的文字：加入 buffer
-      const runs = textToDocxRuns(txt, {});
-      if (Array.isArray(runs)) {
-        for (const r of runs) { if (r) inlineBuffer.push(r); }
-      } else if (runs) {
-        inlineBuffer.push(runs);
+  const pushItems = (items) => {
+    const arr = Array.isArray(items) ? items.filter(Boolean) : (items ? [items] : []);
+    const hasBlock = arr.some(it => it instanceof Paragraph || it instanceof Table);
+    if (hasBlock) {
+      flushInline();
+      for (const it of arr) {
+        if (it instanceof Paragraph || it instanceof Table) children.push(it);
+        else if (it) inlineBuffer.push(it);
       }
+    } else {
+      for (const it of arr) if (it) inlineBuffer.push(it);
+    }
+  };
+  for (const node of Array.from(parsed.body.childNodes)) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      if (!node.textContent || !node.textContent.trim()) continue;
+      pushItems(textToDocxRuns(node.textContent, {}));
       continue;
     }
     if (node.nodeType !== Node.ELEMENT_NODE) continue;
-    const tag = node.tagName.toLowerCase();
-    // br 在頂層：flush 當前 buffer（等同換段）
-    if (tag === 'br') {
-      flushInline();
-      continue;
-    }
-    const items = nodeToDocx(node, {});
-    if (Array.isArray(items)) {
-      // 判斷是行內 runs 還是區塊陣列
-      const hasBlock = items.some(it => it instanceof Paragraph || it instanceof Table);
-      if (hasBlock) {
-        flushInline();
-        for (const it of items) { if (it) children.push(it); }
-      } else {
-        for (const it of items) { if (it) inlineBuffer.push(it); }
-      }
-    } else if (items) {
-      if (items instanceof Paragraph || items instanceof Table) {
-        flushInline();
-        children.push(items);
-      } else {
-        inlineBuffer.push(items);
-      }
-    }
+    if (node.tagName.toLowerCase() === 'br') { flushInline(); continue; }
+    pushItems(nodeToDocx(node, {}));
   }
   flushInline();
-  if (children.length === 0) {
-    children.push(new Paragraph({ children: [] }));
-  }
+  if (!children.length) children.push(new Paragraph({ children: [] }));
   return children;
 }
 
-// 節點 → docx.js 元素（Paragraph、Table 或陣列）
 function nodeToDocx(node, ctx) {
-  if (node.nodeType === Node.TEXT_NODE) {
-    return textToDocxRuns(node.textContent, ctx);
-  }
+  if (node.nodeType === Node.TEXT_NODE) return textToDocxRuns(node.textContent, ctx);
   if (node.nodeType !== Node.ELEMENT_NODE) return null;
-
   const tag = node.tagName.toLowerCase();
   const lib = D();
-
-  if (['p', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'section', 'article', 'header', 'footer', 'blockquote'].includes(tag)) {
-    return blockToDocxParagraph(node, ctx, tag);
-  }
-  if (tag === 'pre' || (tag === 'div' && /code-block|code\b/i.test(node.getAttribute('class') || ''))) {
-    return codeBlockToDocx(node, ctx);
-  }
-  if (tag === 'br') {
-    const lib = D();
-    return new lib.TextRun({ text: '', break: 1 });
-  }
+  if (tag === 'br') return new lib.TextRun({ text: '', break: 1 });
   if (tag === 'hr') {
     return new lib.Paragraph({
-      border: { bottom: { style: lib.BorderStyle.SINGLE, size: 6, color: '999999', space: 1 } },
+      border: { bottom: { style: lib.BorderStyle.SINGLE, size: 6, color: '000000', space: 1 } },
       spacing: { before: 120, after: 120 },
     });
   }
-  if (tag === 'table') {
-    return tableToDocx(node, ctx);
-  }
-  if (tag === 'ul' || tag === 'ol') {
-    return listToDocx(node, ctx, tag);
-  }
-  if (['span', 'b', 'strong', 'i', 'em', 'u', 'sub', 'sup', 'a', 'code', 'mark', 'small', 'font'].includes(tag)) {
+  if (tag === 'table') return tableToDocx(node, ctx);
+  if (tag === 'ul' || tag === 'ol') return listToDocx(node, ctx, tag);
+  if (tag === 'pre') return codeBlockToDocx(node, ctx);
+  if (isDocxBlockNode(node, tag)) return blockToDocxParagraph(node, ctx, tag);
+  if (['span', 'b', 'strong', 'i', 'em', 'u', 'sub', 'sup', 'a', 'code', 'mark', 'small', 'font', 'label'].includes(tag)) {
     return inlineElementToDocxRuns(node, ctx);
   }
-  return nodeToDocxChildrenArray(node, ctx);
+  return collectChildDocx(node, ctx);
 }
 
-function nodeToDocxChildrenArray(node, ctx) {
-  const runs = [];
+function isDocxBlockNode(node, tag) {
+  if (BLOCK_TAGS[tag] && tag !== 'table' && tag !== 'ul' && tag !== 'ol' && tag !== 'hr' && tag !== 'pre') return true;
+  const css = resolveStyle(node);
+  const display = (css.display || '').toLowerCase();
+  if (display === 'block' || display === 'flex' || display === 'grid') return true;
+  const cls = (node.getAttribute('class') || '').toLowerCase();
+  if (/(^|\s)(option|options|choice|mc-item|q-option|answer-line|section-title|info-row|meta-row)(\s|$)/.test(cls)) return true;
+  return false;
+}
+
+function collectChildDocx(node, ctx) {
+  const out = [];
   for (const child of Array.from(node.childNodes)) {
     const items = nodeToDocx(child, ctx);
-    if (Array.isArray(items)) {
-      for (const it of items) {
-        if (it) runs.push(it);
-      }
-    } else if (items) {
-      runs.push(items);
-    }
+    if (Array.isArray(items)) out.push(...items.filter(Boolean));
+    else if (items) out.push(items);
   }
-  return runs;
+  return out;
 }
 
-// 區塊 → Paragraph 陣列
 function blockToDocxParagraph(node, ctx, tag) {
   const lib = D();
   const cssProps = resolveStyle(node);
-  const { Paragraph, TextRun, AlignmentType, BorderStyle, ShadingType } = lib;
-
+  const { Paragraph, Table, AlignmentType, BorderStyle } = lib;
   const paraOpts = { children: [] };
-
   const align = cssProps['text-align'];
   if (align === 'center') paraOpts.alignment = AlignmentType.CENTER;
   else if (align === 'right') paraOpts.alignment = AlignmentType.RIGHT;
   else if (align === 'justify') paraOpts.alignment = AlignmentType.JUSTIFIED;
 
-  let indent = {};
-  if (cssProps['margin-left']) {
-    const tw = cssLenToTwip(cssProps['margin-left']);
-    if (tw) indent.left = tw;
-  }
-  if (cssProps['padding-left'] && !indent.left) {
-    const tw = cssLenToTwip(cssProps['padding-left']);
-    if (tw) indent.left = tw;
-  }
-  if (cssProps['margin-right']) {
-    const tw = cssLenToTwip(cssProps['margin-right']);
-    if (tw) indent.right = tw;
-  }
+  const indent = {};
+  const left = cssLenToTwip(cssProps['margin-left'] || cssProps['padding-left']);
+  const right = cssLenToTwip(cssProps['margin-right']);
+  if (left) indent.left = left;
+  if (right) indent.right = right;
   if (Object.keys(indent).length) paraOpts.indent = indent;
 
-  let spacing = { after: 120, line: 320, lineRule: 'auto' };
-  if (['h1','h2','h3','h4','h5','h6'].includes(tag)) {
-    spacing = { before: 160, after: 80 };
-  }
-  if (cssProps['margin-bottom']) {
-    const tw = cssLenToTwip(cssProps['margin-bottom']);
-    if (tw) { spacing.after = tw; spacing.line = 320; spacing.lineRule = 'auto'; }
-  }
-  if (cssProps['margin-top']) {
-    const tw = cssLenToTwip(cssProps['margin-top']);
-    if (tw) { spacing.before = tw; }
-  }
+  const spacing = { after: 120, line: 320, lineRule: 'auto' };
+  if (/^h[1-6]$/.test(tag)) { spacing.before = 160; spacing.after = 80; }
+  const mb = cssLenToTwip(cssProps['margin-bottom']);
+  const mt = cssLenToTwip(cssProps['margin-top']);
+  if (mb) spacing.after = mb;
+  if (mt) spacing.before = mt;
   paraOpts.spacing = spacing;
 
-  if (cssProps['background-color']) {
-    const hex = cssColorToHex(cssProps['background-color']);
-    if (hex) paraOpts.shading = { type: ShadingType.CLEAR, fill: hex };
-  }
-
-  if (cssProps['border-left']) {
-    const m = cssProps['border-left'].match(/(\d+)\s*px\s*(?:solid|dashed|double)?\s*(#[0-9a-f]{3,6}|[a-z]+)/i);
-    if (m) {
-      const sz = Math.max(4, Math.round(parseInt(m[1], 10) * 8));
-      const col = cssColorToHex(m[2]) || '000000';
-      paraOpts.border = { left: { style: BorderStyle.SINGLE, size: sz, color: col, space: 4 } };
-    }
-  }
-  if (cssProps['border'] && /solid/i.test(cssProps['border'])) {
-    const m = cssProps['border'].match(/(\d+)\s*px\s*solid\s*(#[0-9a-f]{3,6}|[a-z]+)/i);
-    if (m) {
-      const sz = Math.max(4, Math.round(parseInt(m[1], 10) * 8));
-      const col = cssColorToHex(m[2]) || '000000';
-      paraOpts.border = {
-        top: { style: BorderStyle.SINGLE, size: sz, color: col, space: 1 },
-        left: { style: BorderStyle.SINGLE, size: sz, color: col, space: 1 },
-        bottom: { style: BorderStyle.SINGLE, size: sz, color: col, space: 1 },
-        right: { style: BorderStyle.SINGLE, size: sz, color: col, space: 1 },
-      };
-    }
-  }
+  const border = cssBorderToDocx(cssProps, BorderStyle);
+  if (border) paraOpts.border = border;
 
   const cls = (node.getAttribute('class') || '').toLowerCase();
   if (/page-break|pagebreak/.test(cls) || /page-break-before:\s*always/i.test(node.getAttribute('style') || '')) {
     paraOpts.pageBreakBefore = true;
   }
 
-  let childCtx = Object.assign({}, ctx);
-  if (tag === 'h1') { childCtx.fontSize = 36; childCtx.bold = true; }
-  else if (tag === 'h2') { childCtx.fontSize = 30; childCtx.bold = true; }
-  else if (tag === 'h3') { childCtx.fontSize = 26; childCtx.bold = true; }
-  else if (tag === 'h4') { childCtx.fontSize = 24; childCtx.bold = true; }
-  else if (tag === 'h5' || tag === 'h6') { childCtx.fontSize = 22; childCtx.bold = true; }
-
+  const childCtx = Object.assign({}, ctx);
+  if (tag === 'h1') { childCtx.fontSize = 32; childCtx.bold = true; }
+  else if (tag === 'h2') { childCtx.fontSize = 28; childCtx.bold = true; }
+  else if (tag === 'h3') { childCtx.fontSize = 24; childCtx.bold = true; }
+  else if (tag === 'h4') { childCtx.fontSize = 22; childCtx.bold = true; }
+  else if (tag === 'h5' || tag === 'h6') { childCtx.fontSize = 21; childCtx.bold = true; }
   if (cssProps['font-size']) {
     const hp = cssSizeToHalfPt(cssProps['font-size']);
     if (hp) childCtx.fontSize = hp;
   }
-  if (cssProps['font-weight'] && /bold|[6-9]00/i.test(cssProps['font-weight'])) {
-    childCtx.bold = true;
-  }
-  // 問題 2 修正：忽略 CSS color，避免 DOCX 出現多種顏色
-  // if (cssProps['color']) {
-  //   const hex = cssColorToHex(cssProps['color']);
-  //   if (hex) childCtx.color = hex;
-  // }
-  if (cssProps['font-style'] && /italic/i.test(cssProps['font-style'])) {
-    childCtx.italic = true;
-  }
+  if (cssProps['font-weight'] && /bold|[6-9]00/i.test(cssProps['font-weight'])) childCtx.bold = true;
+  if (cssProps['font-style'] && /italic/i.test(cssProps['font-style'])) childCtx.italic = true;
 
-  const BLOCK_CHILDREN = ['p','div','h1','h2','h3','h4','h5','h6','section','article','header','footer','blockquote','table','ul','ol','hr','figure','pre'];
   const inlineRuns = [];
   const subBlocks = [];
   for (const child of Array.from(node.childNodes)) {
-    // 跳過塊級元素之間的純格式化空白文字節點
-    if (child.nodeType === Node.TEXT_NODE && (!child.textContent || /^[\s\u00A0]*$/.test(child.textContent))) {
-      continue;
-    }
-    const isBlockChild = child.nodeType === Node.ELEMENT_NODE && BLOCK_CHILDREN.includes(child.tagName.toLowerCase());
-    if (isBlockChild) {
-      subBlocks.push(child);
-    } else {
+    if (child.nodeType === Node.TEXT_NODE && (!child.textContent || /^[\s ]*$/.test(child.textContent))) continue;
+    const childTag = child.nodeType === Node.ELEMENT_NODE ? child.tagName.toLowerCase() : '';
+    const isBlockChild = child.nodeType === Node.ELEMENT_NODE && isDocxBlockNode(child, childTag);
+    if (isBlockChild) subBlocks.push(child);
+    else {
       const runs = nodeToDocx(child, childCtx);
-      if (Array.isArray(runs)) {
-        for (const r of runs) { if (r) inlineRuns.push(r); }
-      } else if (runs) {
-        inlineRuns.push(runs);
-      }
+      if (Array.isArray(runs)) inlineRuns.push(...runs.filter(Boolean));
+      else if (runs) inlineRuns.push(runs);
     }
   }
 
@@ -1554,28 +1650,42 @@ function blockToDocxParagraph(node, ctx, tag) {
   if (inlineRuns.length) {
     const segs = splitDisplayMath(inlineRuns);
     for (const seg of segs) {
-      if (seg.type === 'inline') {
-        paragraphs.push(new Paragraph(Object.assign({}, paraOpts, { children: seg.runs })));
-      } else {
-        paragraphs.push(new Paragraph({
-          spacing: { before: 120, after: 120 },
-          children: seg.runs,
-        }));
-      }
+      if (seg.type === 'inline') paragraphs.push(new Paragraph(Object.assign({}, paraOpts, { children: seg.runs })));
+      else paragraphs.push(new Paragraph({ spacing: { before: 120, after: 120 }, children: seg.runs }));
     }
   }
   for (const sub of subBlocks) {
     const subItems = nodeToDocx(sub, childCtx);
-    if (Array.isArray(subItems)) {
-      for (const it of subItems) { if (it) paragraphs.push(it); }
-    } else if (subItems) {
-      paragraphs.push(subItems);
+    const arr = Array.isArray(subItems) ? subItems.filter(Boolean) : (subItems ? [subItems] : []);
+    for (const it of arr) {
+      if (it instanceof Paragraph || it instanceof Table) paragraphs.push(it);
+      else paragraphs.push(new Paragraph(Object.assign({}, paraOpts, { children: [it] })));
     }
   }
-  if (paragraphs.length === 0) {
-    paragraphs.push(new Paragraph(paraOpts));
-  }
+  if (!paragraphs.length) paragraphs.push(new Paragraph(paraOpts));
   return paragraphs;
+}
+
+function cssBorderToDocx(cssProps, BorderStyle) {
+  const toEdge = (raw) => {
+    if (!raw) return null;
+    const m = String(raw).match(/(\d+(?:\.\d+)?)\s*px\s*(?:solid|dashed|double)?/i);
+    if (!m && !/solid|dashed|double/i.test(raw)) return null;
+    const px = m ? parseFloat(m[1]) : 1;
+    if (px <= 0) return null;
+    return { style: BorderStyle.SINGLE, size: Math.max(4, Math.round(px * 8)), color: '000000', space: 4 };
+  };
+  if (cssProps['border-left'] && !cssProps.border) {
+    const left = toEdge(cssProps['border-left']);
+    return left ? { left } : null;
+  }
+  if (cssProps.border && /solid|dashed|double/i.test(cssProps.border)) {
+    const edge = toEdge(cssProps.border);
+    if (!edge) return null;
+    edge.space = 1;
+    return { top: edge, left: edge, bottom: edge, right: edge };
+  }
+  return null;
 }
 
 function splitDisplayMath(runs) {
@@ -1585,42 +1695,38 @@ function splitDisplayMath(runs) {
     if (run && run.__displayMath) {
       if (cur.length) { segs.push({ type: 'inline', runs: cur }); cur = []; }
       segs.push({ type: 'display', runs: [run] });
-    } else {
-      cur.push(run);
-    }
+    } else cur.push(run);
   }
   if (cur.length) segs.push({ type: 'inline', runs: cur });
   return segs;
 }
 
-// 程式碼區塊 → 單格表格
-function codeBlockToDocx(node, ctx) {
+function codeBlockToDocx(node) {
   const lib = D();
-  const { Table, TableRow, TableCell, Paragraph, TextRun, WidthType, ShadingType, BorderStyle } = lib;
-  const text = node.textContent || '';
-  const lines = text.split('\n');
+  const { Table, TableRow, TableCell, Paragraph, TextRun, WidthType, BorderStyle } = lib;
+  const lines = String(node.textContent || '').split('\n');
   const paragraphs = lines.map(line => new Paragraph({
     spacing: { after: 0, line: 280, lineRule: 'exact' },
-    children: [new TextRun({ text: line || ' ', font: 'Consolas', size: 20 })],
+    children: [new TextRun({ text: line || ' ', font: 'Consolas', size: 20, color: '000000' })],
   }));
-  const cell = new TableCell({
-    children: paragraphs,
-    shading: { type: ShadingType.CLEAR, fill: 'F5F5F5' },
-    margins: { top: 100, bottom: 100, left: 120, right: 120 },
-  });
   return new Table({
-    width: { size: 100, type: WidthType.PERCENTAGE },
+    width: { size: A4_CONTENT_TWIP, type: WidthType.DXA },
+    columnWidths: [A4_CONTENT_TWIP],
     borders: {
-      top: { style: BorderStyle.SINGLE, size: 4, color: 'DDDDDD' },
-      bottom: { style: BorderStyle.SINGLE, size: 4, color: 'DDDDDD' },
-      left: { style: BorderStyle.SINGLE, size: 4, color: 'DDDDDD' },
-      right: { style: BorderStyle.SINGLE, size: 4, color: 'DDDDDD' },
+      top: { style: BorderStyle.SINGLE, size: 4, color: '000000' },
+      bottom: { style: BorderStyle.SINGLE, size: 4, color: '000000' },
+      left: { style: BorderStyle.SINGLE, size: 4, color: '000000' },
+      right: { style: BorderStyle.SINGLE, size: 4, color: '000000' },
     },
-    rows: [new TableRow({ children: [cell] })],
+    rows: [new TableRow({
+      children: [new TableCell({
+        children: paragraphs,
+        margins: { top: 80, bottom: 80, left: 100, right: 100 },
+      })],
+    })],
   });
 }
 
-// 行內元素 → runs 陣列（套用元素自身的樣式到子 runs）
 function inlineElementToDocxRuns(node, ctx) {
   const tag = node.tagName.toLowerCase();
   const cssProps = resolveStyle(node);
@@ -1630,137 +1736,84 @@ function inlineElementToDocxRuns(node, ctx) {
   if (tag === 'u') elCtx.underline = true;
   if (tag === 'sub') elCtx.subscript = true;
   if (tag === 'sup') elCtx.superscript = true;
-  // 問題 2 修正：忽略 CSS color
-  // if (cssProps['color']) {
-  //   const hex = cssColorToHex(cssProps['color']);
-  //   if (hex) elCtx.color = hex;
-  // }
   if (cssProps['font-size']) {
     const hp = cssSizeToHalfPt(cssProps['font-size']);
     if (hp) elCtx.fontSize = hp;
   }
   if (cssProps['font-weight'] && /bold|[6-9]00/i.test(cssProps['font-weight'])) elCtx.bold = true;
   if (cssProps['font-style'] && /italic/i.test(cssProps['font-style'])) elCtx.italic = true;
-
-  const runs = [];
-  for (const child of Array.from(node.childNodes)) {
-    const childRuns = nodeToDocx(child, elCtx);
-    if (Array.isArray(childRuns)) {
-      for (const r of childRuns) { if (r) runs.push(r); }
-    } else if (childRuns) {
-      runs.push(childRuns);
-    }
-  }
-  return runs;
+  return collectChildDocx(node, elCtx);
 }
 
-// 純文字 → runs（含 $...$ 公式轉換）
 function textToDocxRuns(text, ctx) {
   if (!text) return [];
-  const lib = D();
-  const { TextRun } = lib;
-
-  if (!MATH_SUBJECT_ACTIVE) {
-    return textToDocxPlainRuns(text, ctx);
-  }
-
+  if (!MATH_SUBJECT_ACTIVE) return textToDocxPlainRuns(text, ctx);
   const placeholders = [];
-  let work = text.replace(/\\\$/g, () => {
-    placeholders.push('$');
-    return '\u0001DOLLAR\u0001';
-  });
-
+  let work = text.replace(/\\\$/g, () => { placeholders.push('$'); return '\u0001DOLLAR\u0001'; });
   const regex = /(\$\$[\s\S]+?\$\$|\$[^\$\n]+?\$)/g;
   const runs = [];
   let lastIndex = 0;
   let match;
   while ((match = regex.exec(work)) !== null) {
     if (match.index > lastIndex) {
-      const seg = restoreDollar(work.slice(lastIndex, match.index), placeholders);
-      runs.push(...textToDocxPlainRuns(seg, ctx));
+      runs.push(...textToDocxPlainRuns(restoreDollar(work.slice(lastIndex, match.index), placeholders), ctx));
     }
     const m = match[0];
     if (m.startsWith('$$')) {
       const latex = restoreDollar(m.slice(2, -2).trim(), placeholders);
       const mathRun = latexToDocxMath(latex, true);
-      if (mathRun) {
-        mathRun.__displayMath = true;
-        runs.push(mathRun);
-      } else {
-        runs.push(...textToDocxPlainRuns('$$' + latex + '$$', ctx));
-      }
+      if (mathRun) { mathRun.__displayMath = true; runs.push(mathRun); }
+      else runs.push(...textToDocxPlainRuns('$$' + latex + '$$', ctx));
     } else {
       const latex = restoreDollar(m.slice(1, -1).trim(), placeholders);
       const mathRun = latexToDocxMath(latex, false);
-      if (mathRun) {
-        runs.push(mathRun);
-      } else {
-        runs.push(...textToDocxPlainRuns('$' + latex + '$', ctx));
-      }
+      if (mathRun) runs.push(mathRun);
+      else runs.push(...textToDocxPlainRuns('$' + latex + '$', ctx));
     }
     lastIndex = match.index + m.length;
   }
   if (lastIndex < work.length) {
-    const seg = restoreDollar(work.slice(lastIndex), placeholders);
-    runs.push(...textToDocxPlainRuns(seg, ctx));
+    runs.push(...textToDocxPlainRuns(restoreDollar(work.slice(lastIndex), placeholders), ctx));
   }
   return runs;
 }
 
-// 純文字（含 \n）→ TextRun 陣列
 function textToDocxPlainRuns(text, ctx) {
   const lib = D();
   const { TextRun } = lib;
   if (!text) return [];
-  // 若文字純為空白且包含換行（HTML 格式化縮排），直接回傳空陣列
-  if (/[\n\r]/.test(text) && /^[\s\u00A0]*$/.test(text)) return [];
-  const opts = {};
+  if (/[\n\r]/.test(text) && /^[\s ]*$/.test(text)) return [];
+  const opts = { color: '000000' };
   if (ctx.bold) opts.bold = true;
   if (ctx.italic) opts.italic = true;
   if (ctx.underline) opts.underline = {};
-  if (ctx.color) opts.color = ctx.color;
   if (ctx.fontSize) opts.size = ctx.fontSize;
   if (ctx.subscript) opts.subscript = true;
   if (ctx.superscript) opts.superscript = true;
-  if (text.indexOf('\n') >= 0) {
-    const segs = text.split('\n');
-    const runs = [];
-    for (let i = 0; i < segs.length; i++) {
-      if (i > 0) runs.push(new TextRun(Object.assign({ text: '' }, opts, { break: 1 })));
-      // 跳過純空白分段（縮排空格）
-      if (segs[i] && !/^[\s\u00A0]*$/.test(segs[i])) {
-        runs.push(new TextRun(Object.assign({ text: segs[i] }, opts)));
-      }
+  if (text.indexOf('\n') < 0) return [new TextRun(Object.assign({ text }, opts))];
+  const segs = text.split('\n');
+  const runs = [];
+  for (let i = 0; i < segs.length; i++) {
+    if (i > 0) runs.push(new TextRun(Object.assign({ text: '' }, opts, { break: 1 })));
+    if (segs[i] && !/^[\s ]*$/.test(segs[i])) {
+      runs.push(new TextRun(Object.assign({ text: segs[i] }, opts)));
     }
-    return runs;
   }
-  return [new TextRun(Object.assign({ text }, opts))];
+  return runs;
 }
 
-// LaTeX → docx.js Math 物件
 function latexToDocxMath(latex, displayMode) {
   try {
     if (typeof temml === 'undefined') return null;
     const mathmlStr = temml.renderToString(latex, { displayMode: displayMode });
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(mathmlStr, 'text/xml');
-    const mathNode = doc.documentElement;
-    const lib = D();
-    const { Math: MathX } = lib;
-    const mathChildren = convertMathmlToDocx(mathNode);
-    if (!mathChildren || mathChildren.length === 0) return null;
-    return new MathX({ children: mathChildren });
+    const parsed = new DOMParser().parseFromString(mathmlStr, 'text/xml');
+    const mathChildren = convertMathmlChildren(parsed.documentElement);
+    if (!mathChildren.length) return null;
+    return new (D().Math)({ children: mathChildren });
   } catch (e) {
     console.warn('latexToDocxMath error:', e);
     return null;
   }
-}
-
-// MathML 元素 → docx.js 數學物件陣列
-// 設計：convertMathmlNode(node) 處理「單一節點」，回傳陣列
-//       convertMathmlChildren(node) 遍歷子元素，回傳陣列
-function convertMathmlToDocx(node) {
-  return convertMathmlChildren(node);
 }
 
 function convertMathmlChildren(node) {
@@ -1768,8 +1821,7 @@ function convertMathmlChildren(node) {
   if (!node) return result;
   for (const child of Array.from(node.childNodes)) {
     if (child.nodeType !== Node.ELEMENT_NODE) continue;
-    const items = convertMathmlNode(child);
-    for (const it of items) result.push(it);
+    result.push(...convertMathmlNode(child));
   }
   return result;
 }
@@ -1777,10 +1829,9 @@ function convertMathmlChildren(node) {
 function convertMathmlNode(node) {
   const lib = D();
   const { MathRun, MathFraction, MathSuperScript, MathSubScript, MathSubSuperScript, MathRadical, MathSum, MathRoundBrackets, MathSquareBrackets, MathCurlyBrackets, MathLimitLocation } = lib;
-  const tag = node.localName || node.tagName.toLowerCase().replace(/^m:/, '');
-  const childKids = Array.from(node.childNodes).filter(n => n.nodeType === Node.ELEMENT_NODE);
+  const tag = (node.localName || node.tagName.toLowerCase()).replace(/^m:/, '');
+  const kids = Array.from(node.childNodes).filter(n => n.nodeType === Node.ELEMENT_NODE);
   const text = node.textContent || '';
-
   switch (tag) {
     case 'math':
     case 'mrow':
@@ -1796,108 +1847,54 @@ function convertMathmlNode(node) {
     case 'mspace':
       return [];
     case 'msup':
-      if (childKids.length >= 2) {
-        return [new MathSuperScript({
-          children: convertMathmlNode(childKids[0]),
-          superScript: convertMathmlNode(childKids[1]),
-        })];
-      }
-      return convertMathmlChildren(node);
+      return kids.length >= 2 ? [new MathSuperScript({ children: convertMathmlNode(kids[0]), superScript: convertMathmlNode(kids[1]) })] : convertMathmlChildren(node);
     case 'msub':
-      if (childKids.length >= 2) {
-        return [new MathSubScript({
-          children: convertMathmlNode(childKids[0]),
-          subScript: convertMathmlNode(childKids[1]),
-        })];
-      }
-      return convertMathmlChildren(node);
+      return kids.length >= 2 ? [new MathSubScript({ children: convertMathmlNode(kids[0]), subScript: convertMathmlNode(kids[1]) })] : convertMathmlChildren(node);
     case 'msubsup':
-      if (childKids.length >= 3) {
-        return [new MathSubSuperScript({
-          children: convertMathmlNode(childKids[0]),
-          subScript: convertMathmlNode(childKids[1]),
-          superScript: convertMathmlNode(childKids[2]),
-        })];
-      }
-      return convertMathmlChildren(node);
+      return kids.length >= 3 ? [new MathSubSuperScript({ children: convertMathmlNode(kids[0]), subScript: convertMathmlNode(kids[1]), superScript: convertMathmlNode(kids[2]) })] : convertMathmlChildren(node);
     case 'mfrac':
-      if (childKids.length >= 2) {
-        return [new MathFraction({
-          numerator: convertMathmlNode(childKids[0]),
-          denominator: convertMathmlNode(childKids[1]),
-        })];
-      }
-      return convertMathmlChildren(node);
+      return kids.length >= 2 ? [new MathFraction({ numerator: convertMathmlNode(kids[0]), denominator: convertMathmlNode(kids[1]) })] : convertMathmlChildren(node);
     case 'msqrt':
       return [new MathRadical({ children: convertMathmlChildren(node) })];
     case 'mroot':
-      if (childKids.length >= 2) {
-        return [new MathRadical({
-          children: convertMathmlNode(childKids[0]),
-          degree: convertMathmlNode(childKids[1]),
-        })];
-      }
-      return convertMathmlChildren(node);
+      return kids.length >= 2 ? [new MathRadical({ children: convertMathmlNode(kids[0]), degree: convertMathmlNode(kids[1]) })] : convertMathmlChildren(node);
     case 'mfenced': {
       const open = node.getAttribute('open') || '(';
       const inner = convertMathmlChildren(node);
-      if (open === '[') {
-        return [new MathSquareBrackets({ children: inner })];
-      } else if (open === '{') {
-        return [new MathCurlyBrackets({ children: inner })];
-      }
+      if (open === '[') return [new MathSquareBrackets({ children: inner })];
+      if (open === '{') return [new MathCurlyBrackets({ children: inner })];
       return [new MathRoundBrackets({ children: inner })];
     }
     case 'munder':
     case 'mover':
     case 'munderover': {
-      const baseText = childKids[0] ? childKids[0].textContent : '';
-      if (['∑','∏','∫','⋃','⋂','∮'].includes(baseText)) {
-        const opts = { children: childKids[0] ? convertMathmlNode(childKids[0]) : [] };
-        if (tag === 'munder' && childKids[1]) opts.subScript = convertMathmlNode(childKids[1]);
-        if (tag === 'mover' && childKids[1]) opts.superScript = convertMathmlNode(childKids[1]);
+      const baseText = kids[0] ? kids[0].textContent : '';
+      if (['∑', '∏', '∫', '⋃', '⋂', '∮'].includes(baseText)) {
+        const opts = { children: kids[0] ? convertMathmlNode(kids[0]) : [] };
+        if (tag === 'munder' && kids[1]) opts.subScript = convertMathmlNode(kids[1]);
+        if (tag === 'mover' && kids[1]) opts.superScript = convertMathmlNode(kids[1]);
         if (tag === 'munderover') {
-          if (childKids[1]) opts.subScript = convertMathmlNode(childKids[1]);
-          if (childKids[2]) opts.superScript = convertMathmlNode(childKids[2]);
+          if (kids[1]) opts.subScript = convertMathmlNode(kids[1]);
+          if (kids[2]) opts.superScript = convertMathmlNode(kids[2]);
         }
         return [new MathSum(opts)];
-      } else if (tag === 'munder' && childKids[1]) {
-        return [new MathLimitLocation({
-          children: convertMathmlNode(childKids[0]),
-          subScript: convertMathmlNode(childKids[1]),
-        })];
-      } else if (tag === 'mover' && childKids[1]) {
-        return [new MathLimitLocation({
-          children: convertMathmlNode(childKids[0]),
-          superScript: convertMathmlNode(childKids[1]),
-        })];
       }
+      if (tag === 'munder' && kids[1]) return [new MathLimitLocation({ children: convertMathmlNode(kids[0]), subScript: convertMathmlNode(kids[1]) })];
+      if (tag === 'mover' && kids[1]) return [new MathLimitLocation({ children: convertMathmlNode(kids[0]), superScript: convertMathmlNode(kids[1]) })];
       return convertMathmlChildren(node);
     }
-    case 'mtable': {
-      // 矩陣：簡化為逐列逐項輸出
-      const result = [];
-      for (const row of childKids) {
-        result.push(...convertMathmlChildren(row));
-      }
-      return result;
-    }
-    case 'mtr':
-    case 'mtd':
-      return convertMathmlChildren(node);
     default:
       return convertMathmlChildren(node);
   }
 }
 
-// 表格 → docx.js Table
 function tableToDocx(node, ctx) {
   const lib = D();
-  const { Table, TableRow, TableCell, Paragraph, WidthType } = lib;
+  const { Table, TableRow, TableCell, Paragraph, WidthType, BorderStyle } = lib;
   const rows = [];
-  for (const tr of Array.from(node.querySelectorAll('tr'))) {
+  for (const tr of Array.from(node.querySelectorAll(':scope > tbody > tr, :scope > thead > tr, :scope > tfoot > tr, :scope > tr'))) {
     const cells = [];
-    for (const td of Array.from(tr.querySelectorAll('td, th'))) {
+    for (const td of Array.from(tr.querySelectorAll(':scope > td, :scope > th'))) {
       const cellChildren = [];
       let cellRunsBuf = [];
       const flushCellRuns = () => {
@@ -1910,36 +1907,32 @@ function tableToDocx(node, ctx) {
         const items = nodeToDocx(child, ctx);
         const arr = Array.isArray(items) ? items.filter(Boolean) : (items ? [items] : []);
         for (const it of arr) {
-          if (it instanceof Paragraph || it instanceof Table) {
-            flushCellRuns();
-            cellChildren.push(it);
-          } else {
-            cellRunsBuf.push(it);
-          }
+          if (it instanceof Paragraph || it instanceof Table) { flushCellRuns(); cellChildren.push(it); }
+          else cellRunsBuf.push(it);
         }
       }
       flushCellRuns();
-      if (cellChildren.length === 0) {
-        cellChildren.push(new Paragraph({}));
-      }
+      if (!cellChildren.length) cellChildren.push(new Paragraph({}));
+      const span = parseInt(td.getAttribute('colspan') || '1', 10);
       const cellOpts = { children: cellChildren };
-      const tdCss = resolveStyle(td);
-      if (tdCss['background-color']) {
-        const hex = cssColorToHex(tdCss['background-color']);
-        if (hex) cellOpts.shading = { type: lib.ShadingType.CLEAR, fill: hex };
-      }
+      if (span > 1) cellOpts.columnSpan = span;
       cells.push(new TableCell(cellOpts));
     }
     if (cells.length) rows.push(new TableRow({ children: cells }));
   }
   if (!rows.length) return null;
+  // 以固定 DXA 寬度取代百分比，避免 docx.js 產生非法的 w:w="100%"（Word 會拒絕開啟）
+  const maxCols = rows.reduce((m, r) => Math.max(m, r.options.children.length), 1);
+  const colW = Math.floor(A4_CONTENT_TWIP / maxCols);
+  const edge = { style: BorderStyle.SINGLE, size: 4, color: '000000' };
   return new Table({
-    width: { size: 100, type: WidthType.PERCENTAGE },
+    width: { size: A4_CONTENT_TWIP, type: WidthType.DXA },
+    columnWidths: Array(maxCols).fill(colW),
+    borders: { top: edge, bottom: edge, left: edge, right: edge, insideH: edge, insideV: edge },
     rows: rows,
   });
 }
 
-// 列表 → Paragraph 陣列
 function listToDocx(node, ctx, tag) {
   const lib = D();
   const { Paragraph, TextRun, Table } = lib;
@@ -1948,30 +1941,20 @@ function listToDocx(node, ctx, tag) {
   let idx = 1;
   for (const li of Array.from(node.querySelectorAll(':scope > li'))) {
     const prefix = isOrdered ? (idx + '. ') : '• ';
-    let liRuns = [new TextRun({ text: prefix, bold: true })];
+    let liRuns = [new TextRun({ text: prefix, bold: true, color: '000000' })];
     for (const child of Array.from(li.childNodes)) {
       const items = nodeToDocx(child, ctx);
       const arr = Array.isArray(items) ? items.filter(Boolean) : (items ? [items] : []);
       for (const it of arr) {
         if (it instanceof Paragraph || it instanceof Table) {
-          paragraphs.push(new Paragraph({
-            spacing: { after: 60 },
-            indent: { left: 480, hanging: 360 },
-            children: liRuns,
-          }));
+          paragraphs.push(new Paragraph({ spacing: { after: 60 }, indent: { left: 480, hanging: 360 }, children: liRuns }));
           liRuns = [];
           paragraphs.push(it);
-        } else {
-          liRuns.push(it);
-        }
+        } else liRuns.push(it);
       }
     }
     if (liRuns.length) {
-      paragraphs.push(new Paragraph({
-        spacing: { after: 60 },
-        indent: { left: 480, hanging: 360 },
-        children: liRuns,
-      }));
+      paragraphs.push(new Paragraph({ spacing: { after: 60 }, indent: { left: 480, hanging: 360 }, children: liRuns }));
     }
     idx++;
   }
@@ -1983,27 +1966,16 @@ function restoreDollar(s, placeholders) {
   return s.replace(/\u0001DOLLAR\u0001/g, () => placeholders[i++] || '$');
 }
 
-function escapeXml(s) {
-  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
-
-// ============ CSS 樣式解析輔助函式（供 docx.js 轉換器使用）============
-// 全域 CSS 樣式表（從 <style> 解析）— 已在上方宣告
-// MATH_SUBJECT_ACTIVE、MATH_SUBJECTS 已在上方宣告
-
 function parseStylesheet(html) {
   const map = {};
-  const styleMatches = html.match(/<style[^>]*>([\s\S]*?)<\/style>/gi) || [];
+  const styleMatches = String(html || '').match(/<style[^>]*>([\s\S]*?)<\/style>/gi) || [];
   let css = '';
   for (const s of styleMatches) css += s.replace(/<\/?style[^>]*>/gi, '');
-  // 移除註解
   css = css.replace(/\/\*[\s\S]*?\*\//g, '');
-  // 移除 @media 等 at-rules（簡化：只取規則塊）
-  // 解析 .class { props } 規則
   const ruleRegex = /([.#]?[\w-]+(?:\s*,\s*[.#]?[\w-]+)*)\s*\{([^}]*)\}/g;
   let m;
   while ((m = ruleRegex.exec(css)) !== null) {
-    const selectors = m[1].split(',').map(s => s.trim());
+    const selectors = m[1].split(',').map(x => x.trim());
     const props = parseCssDecls(m[2]);
     for (const sel of selectors) {
       if (sel.startsWith('.')) {
@@ -2017,8 +1989,7 @@ function parseStylesheet(html) {
 
 function parseCssDecls(text) {
   const props = {};
-  const decls = text.split(';');
-  for (const d of decls) {
+  for (const d of String(text || '').split(';')) {
     const idx = d.indexOf(':');
     if (idx < 0) continue;
     const key = d.slice(0, idx).trim().toLowerCase();
@@ -2028,7 +1999,6 @@ function parseCssDecls(text) {
   return props;
 }
 
-// 合併 class 樣式 + inline style
 function resolveStyle(node) {
   const cls = (node.getAttribute('class') || '').trim().split(/\s+/);
   let props = {};
@@ -2040,29 +2010,9 @@ function resolveStyle(node) {
   return props;
 }
 
-// CSS 顏色 → 6 位 hex（無 #）
-function cssColorToHex(c) {
-  if (!c) return null;
-  c = c.trim();
-  const named = {red:'FF0000',blue:'0000FF',green:'008000',black:'000000',white:'FFFFFF',navy:'000080',maroon:'800000',purple:'800080',gray:'808080',grey:'808080',orange:'FFA500',yellow:'FFFF00',teal:'008080',aqua:'00FFFF',lime:'00FF00',silver:'C0C0C0',olive:'808000',fuchsia:'FF00FF'};
-  if (named[c.toLowerCase()]) return named[c.toLowerCase()];
-  const hex = c.match(/#([0-9a-f]{3}|[0-9a-f]{6})/i);
-  if (hex) {
-    let h = hex[1];
-    if (h.length === 3) h = h[0]+h[0]+h[1]+h[1]+h[2]+h[2];
-    return h.toUpperCase();
-  }
-  const rgb = c.match(/rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
-  if (rgb) {
-    return [parseInt(rgb[1]),parseInt(rgb[2]),parseInt(rgb[3])].map(n => n.toString(16).padStart(2,'0')).join('').toUpperCase();
-  }
-  return null;
-}
-
-// CSS font-size → half-pt
 function cssSizeToHalfPt(v) {
   if (!v) return null;
-  const m = v.match(/(\d+(?:\.\d+)?)\s*(pt|px|em|rem)?/i);
+  const m = String(v).match(/(\d+(?:\.\d+)?)\s*(pt|px|em|rem)?/i);
   if (!m) return null;
   const n = parseFloat(m[1]);
   const unit = (m[2] || 'pt').toLowerCase();
@@ -2072,10 +2022,9 @@ function cssSizeToHalfPt(v) {
   return Math.round(n * 2);
 }
 
-// CSS margin/padding 數字 → twip (1pt = 20 twip)
 function cssLenToTwip(v) {
   if (!v) return null;
-  const m = v.match(/(\d+(?:\.\d+)?)\s*(pt|px|em|rem|cm|mm)?/i);
+  const m = String(v).match(/(\d+(?:\.\d+)?)\s*(pt|px|em|rem|cm|mm)?/i);
   if (!m) return null;
   const n = parseFloat(m[1]);
   const unit = (m[2] || 'pt').toLowerCase();
@@ -2087,15 +2036,10 @@ function cssLenToTwip(v) {
   return Math.round(n * 20);
 }
 
-// 修正 display math 誤用：當 $$...$$ 出現在含其他文字的節點中，自動降級為行內 $...$
-// 將所有 $$...$$ 轉為 $...$ 行內公式。
-// 根本原因：AI 常把行文中的變數/條件寫成 $$...$$，導致句子碎裂成多個段落。
-// 工作紙不需要 LaTeX display mode — 由段落的 text-align 決定視覺居中即可。
 function fixDisplayMathInFlowingText(html) {
   return html.replace(/\$\$([\s\S]+?)\$\$/g, (m, inner) => '$' + inner.trim() + '$');
 }
 
-// 安全清洗：移除所有 <script>、<iframe>、on* 事件處理器，以及已知惡意網域引用
 function sanitizeHtmlForPreview(html) {
   let s = String(html || '');
   // 問題 4 修正：將可換行的空格實體改為不換行空格，避免在數學式或符號間斷行
@@ -2199,22 +2143,8 @@ function printOutput() {
     log('❌ 彈窗被瀏覽器封鎖，請允許彈窗後重試', 'error');
     return;
   }
-  // 數學類科目需注入 MathJax 才能渲染 LaTeX 公式
-  const subject = document.getElementById('subject').value;
-  const isMathSubjectNow = MATH_SUBJECTS.includes(subject);
-  let printHtml = generatedContent;
-  if (isMathSubjectNow) {
-    const mathjaxSnippet =
-      '<script>window.MathJax = { tex: { inlineMath: [["$","$"],["\\\\(","\\\\)"]], displayMath: [["$$","$$"],["\\\\[","\\\\]"]] }, svg: { fontCache: "global" }, startup: { typeset: true } };<\/script>' +
-      '<script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"><\/script>';
-    if (/<\/head>/i.test(printHtml)) {
-      printHtml = printHtml.replace(/<\/head>/i, mathjaxSnippet + '</head>');
-    } else if (/<body[^>]*>/i.test(printHtml)) {
-      printHtml = printHtml.replace(/<body[^>]*>/i, m => m + mathjaxSnippet);
-    } else {
-      printHtml = mathjaxSnippet + printHtml;
-    }
-  }
+  const isMathSubjectNow = isMathSubject();
+  const printHtml = prepareWorksheetHtml(injectMathJax(generatedContent), 'export');
   w.document.open();
   w.document.write(printHtml);
   w.document.close();
