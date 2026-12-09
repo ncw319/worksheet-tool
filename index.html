@@ -244,11 +244,15 @@
       <h3>生成設定</h3>
 
       <!-- school-poe-entry:start -->
-      <aside class="school-poe-entry" aria-label="校內 Poe 入口">
-        <a id="schoolPoeLink" href="https://script.google.com/a/macros/wcbss.edu.hk/s/AKfycbxhilgjtc6NZgondm4OaXa5kCq_fEudEUOloUUrbwG5iat2cU4fM1CrIjo3IBchssDS/exec?tool=worksheet" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">開啟校內 Poe 版（免填金鑰）</a>
-        <p>只供已獲批准的學校 Google 帳戶（wcbss.edu.hk）使用。請使用校內帳戶登入。</p>
-        <p>校內版會在新分頁開啟，不帶入本頁的文字、檔案或個人金鑰。如校內版顯示尚未啟用，可繼續使用下方的個人金鑰模式。</p>
-        </aside>
+      <aside class="school-poe-entry" aria-label="校內 Poe 與本地模型入口">
+        <a id="schoolPoeLink" href="https://script.google.com/a/macros/wcbss.edu.hk/s/AKfycbxhilgjtc6NZgondm4OaXa5kCq_fEudEUOloUUrbwG5iat2cU4fM1CrIjo3IBchssDS/exec?tool=worksheet" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">開啟校內 Poe 版（gemini-4-hydrogen）</a>
+        <p><a id="schoolLocalLink" href="https://script.google.com/a/macros/wcbss.edu.hk/s/AKfycbwJc-iuc7PNX3gMle4hYHPCySuRv1L8jgMCmXdjXuDK9FShq0Cf00AwhrlFxb9B0YRQ/exec?tool=worksheet" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">開啟校內本地模型（qwen4-35b-a3b）</a></p>
+        <p>兩個入口免填金鑰，只供已獲批准的學校 Google 帳戶（wcbss.edu.hk）使用。請使用校內帳戶登入。</p>
+        <p>校內 Poe 版使用校內 Poe 點數；校內本地模型不扣 Poe 點數。</p>
+        <p>兩個入口均在新分頁開啟，只選擇工具，不帶入本頁的文字、檔案或個人金鑰。請在所選入口重新貼上資料。</p>
+        <p>錄音轉寫目前不支援本地模型；如要用本地模型整理會議紀錄，須先完成轉寫，再貼上逐字稿。</p>
+        <p>如校內入口未能使用，可展開下方的個人金鑰模式；使用該模式會扣除您個人的 Poe 點數。</p>
+      </aside>
       <!-- school-poe-entry:end -->
 
       <details class="personal-poe-settings" id="personalPoeSettings">
@@ -272,9 +276,7 @@
       <div class="form-group">
         <label>選擇 AI 模型</label>
         <select id="model">
-          <option value="gemini-3.8-flash" selected>Gemini 3.8 Flash（預設）</option>
-          <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite（較低點數用量）</option>
-          <option value="claude-sonnet-5.5">Claude Sonnet 5.5（替代選擇）</option>
+          <option value="gemini-4-hydrogen" selected>Gemini 4 Hydrogen（gemini-4-hydrogen）</option>
         </select>
         <div id="modelHint" class="model-hint"></div>
       </div>
@@ -806,9 +808,7 @@ let generatedContent = '';
 let outputFormat = 'html';
 
 const MODEL_HINTS = {
-  'gemini-3.8-flash': { text: 'Gemini 3.8 Flash：預設模型，支援文字與圖片輸入、文字輸出。請人工核對生成內容。', warning: false },
-  'gemini-3.5-flash-lite': { text: 'Gemini 3.5 Flash Lite：較低價格的替代選擇，支援文字與圖片輸入。實際 Poe 點數用量按內容及模型收費計算。', warning: false },
-  'claude-sonnet-5.5': { text: 'Claude Sonnet 5.5：支援文字與圖片輸入的替代模型，價格較高。適合需要另一模型覆核的文件。', warning: false }
+  'gemini-4-hydrogen': { text: 'Gemini 4 Hydrogen（gemini-4-hydrogen）：支援文字與圖片輸入、文字輸出。使用 Poe 點數，請人工核對生成內容。', warning: false }
 };
 
 function getModelHint(model) {
