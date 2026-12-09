@@ -216,6 +216,18 @@
   .poe-token-widget.minimized .pt-body { display: none; }
 </style>
 <link rel="stylesheet" href="./teacher-ui.css">
+
+<!-- school-poe-style:start -->
+<style id="school-poe-style">
+.school-poe-entry{margin:12px 0 16px;padding:14px;border:2px solid #2a5298;border-radius:8px;background:#eef5ff;}
+.school-poe-entry a{display:inline-block;padding:10px 14px;border-radius:6px;background:#2a5298;color:#fff;font-weight:700;text-decoration:none;}
+.school-poe-entry a:focus-visible{outline:3px solid #111;outline-offset:3px;}
+.school-poe-entry p{margin:9px 0 0;font-size:14px;line-height:1.6;}
+.personal-poe-settings{margin:0 0 16px;padding:10px;border:1px solid #cbd5e1;border-radius:6px;}
+.personal-poe-settings summary{cursor:pointer;font-weight:600;}
+.personal-poe-settings>p{font-size:14px;line-height:1.6;margin:10px 0;}
+</style>
+<!-- school-poe-style:end -->
 </head>
 <body data-tool="worksheet">
 <nav class="tool-nav" aria-label="教職員工具"><a class="tool-brand" href="/minutes/">黃楚標中學 · 教職員工具</a><div class="tool-nav-links"><a href="/minutes/">會議紀錄</a><a href="/worksheet-tool/" aria-current="page">工作紙</a><a href="/Translate/">教材互換</a></div></nav>
@@ -231,6 +243,17 @@
     <div class="panel left">
       <h3>生成設定</h3>
 
+      <!-- school-poe-entry:start -->
+      <aside class="school-poe-entry" aria-label="校內 Poe 入口">
+        <a id="schoolPoeLink" href="https://script.google.com/a/macros/wcbss.edu.hk/s/AKfycbxhilgjtc6NZgondm4OaXa5kCq_fEudEUOloUUrbwG5iat2cU4fM1CrIjo3IBchssDS/exec?tool=worksheet" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">開啟校內 Poe 版（免填金鑰）</a>
+        <p>只供已獲批准的學校 Google 帳戶（wcbss.edu.hk）使用。請使用校內帳戶登入。</p>
+        <p>校內版會在新分頁開啟，不帶入本頁的文字、檔案或個人金鑰。如校內版顯示尚未啟用，可繼續使用下方的個人金鑰模式。</p>
+        </aside>
+      <!-- school-poe-entry:end -->
+
+      <details class="personal-poe-settings" id="personalPoeSettings">
+        <summary>使用個人 Poe API 金鑰（個人點數，不共享）</summary>
+        <p>如選擇繼續使用本頁，請展開並填寫自己的 Poe API 金鑰。生成、轉換、錄音轉錄及點數查詢均使用您的個人 Poe 帳戶；所需點數由您本人承擔，不共享校內點數或金鑰。</p>
       <div class="form-group">
         <label for="apiBaseUrl">Poe API 端點</label>
         <input type="text" id="apiBaseUrl" readonly aria-describedby="endpointNote" value="https://api.poe.com/v1" placeholder="官方 Poe API 端點">
@@ -243,6 +266,8 @@
         <p class="field-note">使用個人 <a href="https://poe.com/api/keys" target="_blank" rel="noopener noreferrer"><img class="tool-icon" src="./vendor/lucide/circle-help.svg" width="14" height="14" alt=""> Poe API 金鑰 說明與申請</a>；可先查看 <a href="https://poe.com/api/models" target="_blank" rel="noopener noreferrer">模型目錄與最新價格</a>。金鑰只保留在本頁記憶體，不會寫入網站或瀏覽器儲存；重載後需重新輸入。</p>
         <p class="field-note">按下生成／轉換後，選用的文字及檔案內容會送至 Poe。請遵守校內資料政策，先移除不必要的學生及教職員個人資料。點數查詢只會傳送金鑰，不會上傳檔案。</p>
       </div>
+
+      </details>
 
       <div class="form-group">
         <label>選擇 AI 模型</label>
