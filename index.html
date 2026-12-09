@@ -2,23 +2,16 @@
 <html lang="zh-HK">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>黃楚標中學 - AI 工作紙生成工具</title>
-<script src="https://unpkg.com/docx@8.5.0/build/index.umd.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/file-saver@2.0.5/dist/FileSaver.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js"></script>
+<script src="./vendor/docx/index.umd.js"></script>
+<script src="./vendor/jszip/jszip.min.js"></script>
+<script src="./vendor/file-saver/FileSaver.min.js"></script>
+<script src="./vendor/mammoth/mammoth.browser.min.js"></script>
 <!-- LaTeX → MathML 轉換（公式核心） -->
-<script src="https://cdn.jsdelivr.net/npm/temml@0.10.24/dist/temml.min.js"></script>
-<!-- MathJax：預覽區渲染公式 -->
-<script>
-  window.MathJax = {
-    tex: { inlineMath: [['$','$'],['\\(','\\)']], displayMath: [['$$','$$'],['\\[','\\]']] },
-    svg: { fontCache: 'global' },
-    startup: { typeset: false }
-  };
-</script>
-<script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>
+<script src="./vendor/temml/temml.min.js"></script>
+<script src="./vendor/dompurify/purify.min.js"></script>
+<script src="./teacher-runtime.js"></script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -202,7 +195,7 @@
     margin-top: 8px; font-size: 12px; font-weight: 600;
     color: #c41e3a; text-align: right;
   }
-  /* Poe Token 餘額小角落 */
+  /* Poe 點數餘額小角落 */
   .poe-token-widget {
     position: fixed; bottom: 12px; right: 12px; z-index: 9999;
     background: rgba(30, 60, 24, 0.92); color: #d7f5d0;
@@ -222,35 +215,41 @@
   .poe-token-widget .pt-error { color: #f48771; font-size: 10px; margin-top: 2px; }
   .poe-token-widget.minimized .pt-body { display: none; }
 </style>
+<link rel="stylesheet" href="./teacher-ui.css">
 </head>
-<body>
+<body data-tool="worksheet">
+<nav class="tool-nav" aria-label="教職員工具"><a class="tool-brand" href="/minutes/">黃楚標中學 · 教職員工具</a><div class="tool-nav-links"><a href="/minutes/">會議紀錄</a><a href="/worksheet-tool/" aria-current="page">工作紙</a><a href="/Translate/">教材互換</a></div></nav>
 
 <div class="container">
   <div class="header">
-    <h1>📝 黃楚標中學 AI 工作紙生成工具</h1>
+    <h1>黃楚標中學 AI 工作紙生成工具</h1>
     <p>香港教育工作者聯會黃楚標中學 · 教師專用</p>
   </div>
 
   <div class="main">
     <!-- 左面板：設定 -->
     <div class="panel left">
-      <h3>⚙️ 生成設定</h3>
+      <h3>生成設定</h3>
 
       <div class="form-group">
-        <label>Poe API Endpoint</label>
-        <input type="text" id="apiBaseUrl" value="https://api.poe.com/v1" placeholder="輸入 Poe API Endpoint">
+        <label for="apiBaseUrl">Poe API 端點</label>
+        <input type="text" id="apiBaseUrl" readonly aria-describedby="endpointNote" value="https://api.poe.com/v1" placeholder="官方 Poe API 端點">
+        <p class="field-note" id="endpointNote">固定使用官方 HTTPS 端點，避免金鑰傳送至其他服務。</p>
       </div>
 
       <div class="form-group">
-        <label>Poe API Key</label>
-        <input type="password" id="apiKey" placeholder="輸入您的 Poe API Key" autocomplete="off">
+        <label for="apiKey">Poe API 金鑰</label>
+        <input type="password" id="apiKey" autocapitalize="off" spellcheck="false" placeholder="輸入您的 Poe API 金鑰" autocomplete="off">
+        <p class="field-note">使用個人 <a href="https://poe.com/api/keys" target="_blank" rel="noopener noreferrer"><img class="tool-icon" src="./vendor/lucide/circle-help.svg" width="14" height="14" alt=""> Poe API 金鑰 說明與申請</a>；可先查看 <a href="https://poe.com/api/models" target="_blank" rel="noopener noreferrer">模型目錄與最新價格</a>。金鑰只保留在本頁記憶體，不會寫入網站或瀏覽器儲存；重載後需重新輸入。</p>
+        <p class="field-note">按下生成／轉換後，選用的文字及檔案內容會送至 Poe。請遵守校內資料政策，先移除不必要的學生及教職員個人資料。點數查詢只會傳送金鑰，不會上傳檔案。</p>
       </div>
 
       <div class="form-group">
         <label>選擇 AI 模型</label>
         <select id="model">
-          <option value="gemini-3.7-flash" selected>gemini-3.7-flash（Google Gemini 3.7 Flash）</option>
-          <option value="qwen3.7-plus">qwen3.7-plus（通義千問 3.7）</option>
+          <option value="gemini-3.8-flash" selected>Gemini 3.8 Flash（預設）</option>
+          <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite（較低點數用量）</option>
+          <option value="claude-sonnet-5.5">Claude Sonnet 5.5（替代選擇）</option>
         </select>
         <div id="modelHint" class="model-hint"></div>
       </div>
@@ -303,7 +302,7 @@
       </div>
 
       <div class="form-group">
-        <label>⚡ 快捷設定（點選即可，無需打字）</label>
+        <label>快捷設定（點選即可，無需打字）</label>
 
         <div class="preset-block preset-ref">
           <div class="preset-label">
@@ -314,7 +313,7 @@
             ① 參照過往工作紙（開啟後忽略下方設定，直接仿照上傳的「格式參考」文件）
           </div>
           <div class="preset-hint" id="refModeHint" style="display:none;">
-            ✅ 已啟用：將以您下方上傳的「📄 上傳過往工作紙（作格式參考）」為藍本，仿照其題型配置、題數比例、難度與排版風格生成。
+            已啟用：將以您下方上傳的「上傳過往工作紙（作格式參考）」為藍本，仿照其題型配置、題數比例、難度與排版風格生成。
           </div>
         </div>
 
@@ -444,19 +443,19 @@
       </div>
 
       <div class="form-group">
-        <label>📚 上傳參考教材（可多選，支援 PDF/DOCX/TXT/圖片）</label>
+        <label>上傳參考教材（可多選，支援 PDF/DOCX/TXT/圖片）</label>
         <div class="file-upload" onclick="document.getElementById('refFiles').click()">
-          <div>📎 點擊上傳參考教材</div>
-          <input type="file" id="refFiles" multiple accept=".pdf,.docx,.txt,.png,.jpg,.jpeg">
+          <div>點擊上傳參考教材</div>
+          <input type="file" id="refFiles" aria-label="上載參考教材" multiple accept=".pdf,.docx,.txt,.png,.jpg,.jpeg">
         </div>
         <div class="file-list" id="refFileList"></div>
       </div>
 
       <div class="form-group">
-        <label>📄 上傳過往工作紙（作格式參考）</label>
+        <label>上傳過往工作紙（作格式參考）</label>
         <div class="file-upload" onclick="document.getElementById('formatFiles').click()">
-          <div>📎 點擊上傳格式參考</div>
-          <input type="file" id="formatFiles" multiple accept=".pdf,.docx,.txt">
+          <div>點擊上傳格式參考</div>
+          <input type="file" id="formatFiles" aria-label="上載格式參考" multiple accept=".pdf,.docx,.txt">
         </div>
         <div class="file-list" id="formatFileList"></div>
       </div>
@@ -466,52 +465,52 @@
         <div class="radio-group">
           <label>
             <input type="radio" name="format" value="html" checked>
-            <span>🌐 HTML（含樣式，可直接列印或另存）</span>
+            <span>HTML（含樣式，可直接列印或另存）</span>
           </label>
         </div>
       </div>
 
-      <button class="btn" id="generateBtn" onclick="generateWorksheet()">🚀 開始生成工作紙</button>
+      <button class="btn" id="generateBtn" onclick="generateWorksheet()">開始生成工作紙</button>
     </div>
 
     <!-- 右面板：進度與預覽 -->
     <div class="panel right">
-      <h3>🤖 思考過程與進度</h3>
+      <h3>處理進度</h3>
       <div class="progress-bar">
         <div class="progress-bar-fill" id="progressBar"></div>
       </div>
-      <div class="progress-area" id="progressArea">
+      <div class="progress-area" id="progressArea" role="log" aria-live="polite" aria-relevant="additions">
         <div class="info">[系統就緒] 請填寫左側資料並點擊「開始生成工作紙」...</div>
       </div>
 
-      <h3>👁️ 預覽</h3>
+      <h3>預覽</h3>
       <div class="preview-area" id="previewArea">
         <div style="color:#999;text-align:center;padding:40px;">尚未生成內容</div>
       </div>
 
       <div class="download-buttons" id="downloadButtons" style="display:none;">
-        <button onclick="downloadHtml()">💾 下載 HTML 文件</button>
-        <button onclick="downloadDocxFromHtml()">📄 轉為 DOCX</button>
-        <button onclick="copyOutput()">📋 複製 HTML</button>
-        <button onclick="copyAllOutput()">📋 複製所有輸出</button>
-        <button onclick="printOutput()">🖨️ 列印</button>
+        <button onclick="downloadHtml()"><img class="tool-icon" src="./vendor/lucide/save.svg" width="18" height="18" alt=""> 下載 HTML 文件</button>
+        <button onclick="downloadDocxFromHtml()">轉為 DOCX</button>
+        <button onclick="copyOutput()">複製 HTML</button>
+        <button onclick="copyAllOutput()">複製所有輸出</button>
+        <button onclick="printOutput()">列印</button>
       </div>
     </div>
   </div>
 </div>
 
-<!-- Poe Token 餘額小角落 -->
-<div class="poe-token-widget" id="poeTokenWidget" title="點擊重新查詢 Poe Token 餘額">
-  <div class="pt-title">⚡ POE TOKEN</div>
+<!-- Poe 點數餘額小角落 -->
+<div class="poe-token-widget" id="poeTokenWidget" title="點擊重新查詢 Poe 點數餘額">
+  <div class="pt-title">Poe 點數</div>
   <div class="pt-body">
-    <div class="pt-value" id="poeTokenValue">查詢中...</div>
-    <div class="pt-sub" id="poeTokenSub">GET /usage/current_balance</div>
+    <div class="pt-value" id="poeTokenValue" aria-live="polite">尚未輸入金鑰</div>
+    <div class="pt-sub" id="poeTokenSub">點擊查詢 Poe 點數餘額</div>
     <div class="pt-error" id="poeTokenErr" style="display:none;"></div>
   </div>
 </div>
 
 <script>
-// === Poe Token 餘額查詢 ===
+// === Poe 點數餘額查詢 ===
 async function fetchPoeTokenBalance() {
   const apiKey = (document.getElementById('apiKey').value || '').trim();
   const valEl = document.getElementById('poeTokenValue');
@@ -520,12 +519,12 @@ async function fetchPoeTokenBalance() {
 
   if (!apiKey) {
     valEl.textContent = '未設定 API Key';
-    subEl.textContent = '請先於左側填寫 Poe API Key';
+    subEl.textContent = '請先於左側填寫 Poe API 金鑰';
     errEl.style.display = 'none';
     return;
   }
 
-  valEl.textContent = '查詢中... points';
+  valEl.textContent = '查詢中...' ;
   subEl.textContent = 'GET /usage/current_balance';
   errEl.style.display = 'none';
 
@@ -536,7 +535,7 @@ async function fetchPoeTokenBalance() {
     });
     if (!resp.ok) {
       const txt = await resp.text().catch(() => '');
-      throw new Error('HTTP ' + resp.status + (txt ? ' - ' + txt.slice(0, 120) : ''));
+      throw new Error(TeacherTools.apiError(resp.status));
     }
     const data = await resp.json();
     // Poe 官方欄位為 current_point_balance；同時適配其他常見命名
@@ -553,18 +552,15 @@ async function fetchPoeTokenBalance() {
       // 無法匹配時顯示原始 JSON 鍋要，避免 [object Object]
       balance = '(未知欄位) ' + JSON.stringify(data).slice(0, 80);
     }
-    let display, usdText = '';
+    let display;
     if (typeof balance === 'number') {
-      display = balance.toLocaleString('en-US', {maximumFractionDigits: 2}) + ' pts';
-      // Poe 官方換算：1M points = $30 USD（pre-purchase rate）
-      const usd = balance * 30 / 1_000_000;
-      usdText = ' ≈ $' + usd.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+      display = balance.toLocaleString('en-US', {maximumFractionDigits: 2}) + ' 點數';
     } else {
       display = String(balance);
     }
-    valEl.textContent = display + usdText;
+    valEl.textContent = display;
     const ts = new Date().toLocaleTimeString('zh-HK');
-    subEl.textContent = '更新：' + ts + ' · 1M pts = $30';
+    subEl.textContent = '更新：' + ts + ' · Poe 點數';
   } catch (err) {
     valEl.textContent = '查詢失敗';
     errEl.style.display = 'block';
@@ -575,7 +571,15 @@ async function fetchPoeTokenBalance() {
 
 document.getElementById('poeTokenWidget').addEventListener('click', fetchPoeTokenBalance);
 // 頁面載入後自動查詢一次
-window.addEventListener('load', () => setTimeout(fetchPoeTokenBalance, 600));
+document.getElementById('poeTokenWidget').setAttribute('role', 'button');
+document.getElementById('poeTokenWidget').tabIndex = 0;
+document.getElementById('poeTokenWidget').addEventListener('keydown', e => {
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fetchPoeTokenBalance(); }
+});
+document.getElementById('apiKey').addEventListener('input', () => {
+  document.getElementById('poeTokenValue').textContent = document.getElementById('apiKey').value.trim() ? '金鑰已輸入，點擊查詢' : '尚未輸入金鑰';
+  document.getElementById('poeTokenErr').style.display = 'none';
+});
 </script>
 
 <script>
@@ -771,20 +775,15 @@ if (document.readyState === 'loading') {
 </script>
 
 <script>
-pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+// PDF.js is loaded lazily by TeacherTools.openPdf().
 
 let generatedContent = '';
 let outputFormat = 'html';
 
 const MODEL_HINTS = {
-  'qwen3.7-plus': {
-    text: 'qwen3.7-plus：阿里巴巴通義千問 3.7，擅長中文理解與生成，適合語文、人文科目工作紙。',
-    warning: false
-  },
-  'gemini-3.7-flash': {
-    text: 'gemini-3.7-flash：Google Gemini 3.7 Flash，支援視覺與多模態，反應快、適合一般工作紙。',
-    warning: false
-  }
+  'gemini-3.8-flash': { text: 'Gemini 3.8 Flash：預設模型，支援文字與圖片輸入、文字輸出。請人工核對生成內容。', warning: false },
+  'gemini-3.5-flash-lite': { text: 'Gemini 3.5 Flash Lite：較低價格的替代選擇，支援文字與圖片輸入。實際 Poe 點數用量按內容及模型收費計算。', warning: false },
+  'claude-sonnet-5.5': { text: 'Claude Sonnet 5.5：支援文字與圖片輸入的替代模型，價格較高。適合需要另一模型覆核的文件。', warning: false }
 };
 
 function getModelHint(model) {
@@ -813,7 +812,7 @@ updateModelHint();
     const list = document.getElementById(listId);
     list.innerHTML = '';
     Array.from(e.target.files).forEach(f => {
-      list.innerHTML += `<div>✓ ${f.name} (${(f.size/1024).toFixed(1)} KB)</div>`;
+      TeacherTools.appendText(list, `${f.name} (${(f.size/1024).toFixed(1)} KB)`);
     });
   });
 });
@@ -821,7 +820,12 @@ updateModelHint();
 function log(msg, type='info') {
   const area = document.getElementById('progressArea');
   const time = new Date().toLocaleTimeString('zh-HK');
-  area.innerHTML += `<div class="${type}">[${time}] ${msg}</div>`;
+  let safeMessage = String(msg);
+  ['apiKey'].forEach(id => {
+    const key = document.getElementById(id)?.value;
+    if (key) safeMessage = safeMessage.split(key).join('[金鑰已隱藏]');
+  });
+  TeacherTools.appendText(area, `[${time}] ${safeMessage}`, ['info','thinking','success','error','step'].includes(type) ? type : 'info');
   area.scrollTop = area.scrollHeight;
 }
 
@@ -841,11 +845,7 @@ async function extractFileContent(file) {
   // PDF：渲染為影像（避免 CJK CMap 缺漏造成的編碼亂碼）
   if (ext === 'pdf') {
     const arrayBuffer = await file.arrayBuffer();
-    const pdf = await pdfjsLib.getDocument({
-      data: arrayBuffer,
-      cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
-      cMapPacked: true
-    }).promise;
+    const pdf = await TeacherTools.openPdf(arrayBuffer);
     const maxPages = Math.min(pdf.numPages, 8);
     const images = [];
     for (let i = 1; i <= maxPages; i++) {
@@ -859,7 +859,7 @@ async function extractFileContent(file) {
       images.push(canvas.toDataURL('image/png'));
     }
     if (pdf.numPages > maxPages) {
-      log(`  ⚠️ PDF 共 ${pdf.numPages} 頁，僅轉換前 ${maxPages} 頁為影像`, 'thinking');
+      log(`  PDF 共 ${pdf.numPages} 頁，僅轉換前 ${maxPages} 頁為影像`, 'thinking');
     }
     return { images: images, note: `[PDF 影像: ${file.name}，共 ${maxPages} 頁]` };
   }
@@ -881,14 +881,14 @@ async function extractFileContent(file) {
   }
 
   if (['png','jpg','jpeg'].includes(ext)) {
-    return `[圖片檔案: ${file.name}]`;
+    return { images: [await TeacherTools.readRasterFile(file)], note: '[圖片教材]' };
   }
 
   return '';
 }
 
 async function generateWorksheet() {
-  const apiBaseUrl = document.getElementById('apiBaseUrl').value.trim().replace(/\/+$/, '');
+  const apiBaseUrl = TeacherTools.POE_BASE;
   const apiKey = document.getElementById('apiKey').value.trim();
   const model = document.getElementById('model').value;
   const grade = document.getElementById('grade').value;
@@ -896,8 +896,8 @@ async function generateWorksheet() {
   const topic = document.getElementById('topic').value.trim();
   const requirements = document.getElementById('requirements').value.trim();
 
-  if (!apiBaseUrl) { alert('請輸入 Poe API Endpoint'); return; }
-  if (!apiKey) { alert('請輸入 Poe API Key'); return; }
+  if (!apiBaseUrl) { alert('請輸入 Poe API 端點'); return; }
+  if (!apiKey) { alert('請輸入 Poe API 金鑰'); return; }
   if (!topic) { alert('請輸入工作紙主題'); return; }
 
   const btn = document.getElementById('generateBtn');
@@ -906,6 +906,7 @@ async function generateWorksheet() {
   document.getElementById('progressArea').innerHTML = '';
   document.getElementById('previewArea').innerHTML = '<div style="color:#999;text-align:center;padding:40px;">生成中，請稍候...</div>';
   document.getElementById('downloadButtons').style.display = 'none';
+  generatedContent = '';
 
   try {
     log('開始處理請求...', 'step');
@@ -918,7 +919,7 @@ async function generateWorksheet() {
     let refImages = [];
     const refFiles = document.getElementById('refFiles').files;
     if (refFiles.length > 0) {
-      log(`📚 正在讀取 ${refFiles.length} 個參考教材...`, 'step');
+      log(`正在讀取 ${refFiles.length} 個參考教材...`, 'step');
       for (const f of refFiles) {
         log(`  · 解析 ${f.name}`, 'info');
         const result = await extractFileContent(f);
@@ -930,7 +931,7 @@ async function generateWorksheet() {
           refContent += `\n\n=== ${f.name} ===\n${result.substring(0, 8000)}`;
         }
       }
-      log('✓ 參考教材讀取完成', 'success');
+      log('參考教材讀取完成', 'success');
     }
     setProgress(20);
 
@@ -939,7 +940,7 @@ async function generateWorksheet() {
     let formatImages = [];
     const formatFiles = document.getElementById('formatFiles').files;
     if (formatFiles.length > 0) {
-      log(`📄 正在讀取 ${formatFiles.length} 個格式參考...`, 'step');
+      log(`正在讀取 ${formatFiles.length} 個格式參考...`, 'step');
       for (const f of formatFiles) {
         log(`  · 解析 ${f.name}`, 'info');
         const result = await extractFileContent(f);
@@ -951,7 +952,7 @@ async function generateWorksheet() {
           formatContent += `\n\n=== ${f.name} ===\n${result.substring(0, 6000)}`;
         }
       }
-      log('✓ 格式參考讀取完成', 'success');
+      log('格式參考讀取完成', 'success');
     }
     setProgress(35);
 
@@ -974,8 +975,8 @@ async function generateWorksheet() {
     - 句子中間的數值條件、代入值、變數值（如「當 x = 3 時」「代入 y = -2」）必須用行內公式 $x=3$、$y=-2$，絕對不能用 $$...$$
     - $$...$$ 只用於獨立展示的主方程式或推導步驟，前後各有完整換行
     - 絕對不可把一個連貫句子拆成多個 block 元素（<div>、<p>），包含但不限於：
-      ✗ <div>考慮多項式</div><div>$2x^3-4x^2y+6xy^2-3y^3+5$</div><div>。</div>
-      ✓ <div>考慮多項式 $2x^3-4x^2y+6xy^2-3y^3+5$。</div>
+      <div>考慮多項式</div><div>$2x^3-4x^2y+6xy^2-3y^3+5$</div><div>。</div>
+      <div>考慮多項式 $2x^3-4x^2y+6xy^2-3y^3+5$。</div>
     - 同一条题目/子题目的全部文字与公式必须放在同一个 <div>（或 <div class="sub-question">）中，绝不可拆成多个 <div>` : `
 【符號與公式格式】
 8. 直接使用 Unicode 符號書寫，不要使用 LaTeX、不要用 $...$ 包圍：
@@ -1015,13 +1016,13 @@ ${formatContent ? '【格式參考（請仿照排版風格）】' + formatConten
 
 請輸出完整的 HTML 文件（從 <!DOCTYPE html> 到 </html>），包含完整工作紙內容及教師答案。`;
 
-    log('🧠 連接 Poe API (' + model + ')...', 'step');
+    log('連接 Poe API (' + model + ')...', 'step');
     setProgress(45);
 
     // 問題 3 修正：有影像時使用多模態格式送出
     let userMessage;
     if (allImages.length > 0) {
-      log(`🖼️ 攜帶 ${allImages.length} 張參考影像，使用多模態格式送出`, 'info');
+      log(`攜帶 ${allImages.length} 張參考影像，使用多模態格式送出`, 'info');
       userMessage = {
         role: 'user',
         content: [
@@ -1063,10 +1064,10 @@ ${formatContent ? '【格式參考（請仿照排版風格）】' + formatConten
 
     if (!response.ok) {
       const err = await response.text();
-      throw new Error(`API 錯誤 ${response.status}: ${err}`);
+      throw new Error(TeacherTools.apiError(response.status));
     }
 
-    log('✓ 已連接，AI 開始生成...', 'success');
+    log('已連接，AI 開始生成...', 'success');
     setProgress(55);
 
     const reader = response.body.getReader();
@@ -1093,7 +1094,7 @@ ${formatContent ? '【格式參考（請仿照排版風格）】' + formatConten
               fullContent += delta;
               charCount += delta.length;
               if (charCount % 200 < delta.length) {
-                log(`💭 已生成 ${charCount} 字...`, 'thinking');
+                log(`已生成 ${charCount} 字...`, 'thinking');
                 setProgress(55 + Math.min(35, charCount / 100));
               }
             }
@@ -1118,7 +1119,7 @@ ${formatContent ? '【格式參考（請仿照排版風格）】' + formatConten
       }
     }
 
-    log(`✓ 生成完成，共 ${fullContent.length} 字`, 'success');
+    log(`生成完成，共 ${fullContent.length} 字`, 'success');
     setProgress(90);
 
     // 提取 HTML：多層次穩健提取，避免說明文字混入
@@ -1159,48 +1160,21 @@ ${formatContent ? '【格式參考（請仿照排版風格）】' + formatConten
     htmlContent = sanitizeHtmlForPreview(htmlContent);
     generatedContent = htmlContent;
 
-    // 預覽（已清洗外部 script，僅保留 MathJax 注入）
-    const preview = document.getElementById('previewArea');
-    const iframe = document.createElement('iframe');
-    iframe.style.cssText = 'width:100%;aspect-ratio:210/297;height:auto;max-height:90vh;border:none;box-shadow:0 2px 12px rgba(0,0,0,0.15);';
-    preview.innerHTML = '';
-    preview.appendChild(iframe);
-    const idoc = iframe.contentDocument;
-
-    // 數學類科目才注入 MathJax 渲染 LaTeX 公式
     const isMathSubjectNow = MATH_SUBJECTS.includes(subject);
-    let previewHtml = htmlContent;
-    if (isMathSubjectNow) {
-      // 把 MathJax config 與腳本注入到 HTML 字串中（在 </head> 前），
-      // 確保 MathJax 在文件解析時就能讀到 config 並自動排版
-      const mathjaxSnippet =
-        '<script>window.MathJax = { tex: { inlineMath: [["$","$"],["\\\\(","\\\\)"]], displayMath: [["$$","$$"],["\\\\[","\\\\]"]] }, svg: { fontCache: "global" }, startup: { typeset: true } };<\/script>' +
-        '<script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"><\/script>';
-      if (/<\/head>/i.test(previewHtml)) {
-        previewHtml = previewHtml.replace(/<\/head>/i, mathjaxSnippet + '</head>');
-      } else if (/<body[^>]*>/i.test(previewHtml)) {
-        previewHtml = previewHtml.replace(/<body[^>]*>/i, m => m + mathjaxSnippet);
-      } else {
-        previewHtml = mathjaxSnippet + previewHtml;
-      }
-    }
-
-    idoc.open();
-    idoc.write(previewHtml);
-    idoc.close();
+    TeacherTools.preview(document.getElementById('previewArea'), htmlContent, isMathSubjectNow);
 
     log(isMathSubjectNow
-      ? '✅ 完成！可下載 HTML 文件，或點擊「轉為 DOCX」生成含 Word 原生方程式的 DOCX'
-      : '✅ 完成！可下載 HTML 文件，或點擊「轉為 DOCX」轉換格式', 'success');
+      ? '完成！可下載 HTML 文件，或點擊「轉為 DOCX」生成含 Word 原生方程式的 DOCX'
+      : '完成！可下載 HTML 文件，或點擊「轉為 DOCX」轉換格式', 'success');
     setProgress(100);
     document.getElementById('downloadButtons').style.display = 'flex';
 
   } catch (err) {
-    log('❌ 錯誤: ' + err.message, 'error');
+    log('錯誤: ' + err.message, 'error');
     console.error(err);
   } finally {
     btn.disabled = false;
-    btn.textContent = '🚀 開始生成工作紙';
+    btn.textContent = '開始生成工作紙';
   }
 }
 
@@ -1216,22 +1190,11 @@ function downloadHtml() {
   const topic = document.getElementById('topic').value;
   const filename = `${grade}_${subject}_${topic}_工作紙.html`;
 
-  // 數學類科目：注入 MathJax，使下載的 HTML 在瀏覽器打開時能正確渲染公式
-  let htmlToSave = generatedContent;
-  if (MATH_SUBJECTS.includes(subject)) {
-    const mathjaxSnippet =
-      '<script>window.MathJax = { tex: { inlineMath: [["$","$"],["\\\\(","\\\\)"]], displayMath: [["$$","$$"],["\\\\[","\\\\]"]] }, svg: { fontCache: "global" } };<\/script>' +
-      '<script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"><\/script>';
-    if (/<\/head>/i.test(htmlToSave)) {
-      htmlToSave = htmlToSave.replace(/<\/head>/i, mathjaxSnippet + '</head>');
-    } else {
-      htmlToSave = mathjaxSnippet + htmlToSave;
-    }
-  }
+  const htmlToSave = TeacherTools.prepareDocument(generatedContent, MATH_SUBJECTS.includes(subject));
 
   const blob = new Blob([htmlToSave], {type: 'text/html;charset=utf-8'});
   saveAs(blob, filename);
-  log('💾 已下載 HTML 文件：' + filename, 'success');
+  log('已下載 HTML 文件：' + filename, 'success');
 }
 
 function downloadDocxFromHtml() {
@@ -1249,17 +1212,17 @@ async function downloadDocx(filename) {
     const subject = document.getElementById('subject').value;
     MATH_SUBJECT_ACTIVE = MATH_SUBJECTS.includes(subject);
     if (MATH_SUBJECT_ACTIVE) {
-      log('⚙️ 正在轉換為 Word 格式（LaTeX → 原生方程式 OMML）...', 'step');
+      log('正在轉換為 Word 格式（LaTeX → 原生方程式 OMML）...', 'step');
     } else {
-      log('⚙️ 正在轉換為 Word 格式（純文字模式，不轉公式）...', 'step');
+      log('正在轉換為 Word 格式（純文字模式，不轉公式）...', 'step');
     }
     const blob = await buildDocxBlob(generatedContent);
     saveAs(blob, filename + '.docx');
     log(MATH_SUBJECT_ACTIVE
-      ? '💾 已下載 DOCX 文件（含 Word 原生方程式，可點擊編輯）'
-      : '💾 已下載 DOCX 文件', 'success');
+      ? '已下載 DOCX 文件（含 Word 原生方程式，可點擊編輯）'
+      : '已下載 DOCX 文件', 'success');
   } catch (err) {
-    log('❌ DOCX 下載失敗: ' + err.message, 'error');
+    log('DOCX 下載失敗: ' + err.message, 'error');
     console.error(err);
   }
 }
@@ -1280,12 +1243,12 @@ async function buildDocxBlob(html) {
     throw new Error('docx 函式庫未載入，請確認網絡連線後重新開啟此工具');
   }
   if (typeof temml === 'undefined') {
-    log('⚠️ temml 函式庫未載入，公式將以純文字顯示', 'thinking');
+    log('temml 函式庫未載入，公式將以純文字顯示', 'thinking');
   }
 
-  log('📄 解析 HTML 結構...', 'info');
+  log('解析 HTML 結構...', 'info');
   const children = htmlToDocxChildren(html);
-  log('🔢 轉換 LaTeX 公式為 Word 原生方程式 (OMML)...', 'info');
+  log('轉換 LaTeX 公式為 Word 原生方程式 (OMML)...', 'info');
 
   const { Document, Packer } = lib;
   const doc = new Document({
@@ -2149,85 +2112,43 @@ function sanitizeHtmlForPreview(html) {
   } else {
     s = antiBreakCss + s;
   }
-  // 已知惡意網域清單（polyfill.io 系列及其他常見供應鏈攻擊網域）
-  const MALICIOUS_DOMAINS = [
-    'polyfill.io', 'www.polyfill.io', 'cdn.polyfill.io',
-    'bootcdn.net', 'staticfile.org', 'jsdelivr.net.cdn.cloudflare.net',
-    'unpkg.com.cdn.cloudflare.net'
-  ];
-  // 移除所有 <script src="..."> 外部引用（保留 MathJax 由我們自己注入）
-  s = s.replace(/<script\b[^>]*\bsrc\s*=\s*["'][^"']*["'][^>]*>\s*<\/script>/gi, '');
-  // 移除所有內聯 script 標籤（含標籤名以 < 開頭的成對標籤）
-  s = s.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
-  // 移除 <iframe>、<object>、<embed>
-  s = s.replace(/<iframe\b[^>]*>[\s\S]*?<\/iframe>/gi, '');
-  s = s.replace(/<iframe\b[^>]*\/?>/gi, '');
-  s = s.replace(/<object\b[^>]*>[\s\S]*?<\/object>/gi, '');
-  s = s.replace(/<embed\b[^>]*>/gi, '');
-  // 移除所有 on* 事件處理器（onclick、onerror、onload 等）
-  s = s.replace(/\son\w+\s*=\s*"[^"]*"/gi, '');
-  s = s.replace(/\son\w+\s*=\s*'[^']*'/gi, '');
-  s = s.replace(/\son\w+\s*=\s*[^\s>]+/gi, '');
-  // 移除 javascript: 協定
-  s = s.replace(/(href|src)\s*=\s*["']javascript:[^"']*["']/gi, '$1="#"', s);
-  // 針對惡意網域的任何殘留引用（link、@import 等）移除整個標籤
-  for (const d of MALICIOUS_DOMAINS) {
-    const esc = d.replace(/\./g, '\\.');
-    // 移除含惡意網域的 <link> 標籤
-    s = s.replace(new RegExp('<link\\b[^>]*' + esc + '[^>]*>', 'gi'), '');
-    // 移除含惡意網域的 <style> 內 @import
-    s = s.replace(new RegExp('@import\\s+[^;]*' + esc + '[^;]*;?', 'gi'), '');
-  }
-  return s;
+  return TeacherTools.sanitizeDocument(s);
 }
 
 function copyOutput() {
-  navigator.clipboard.writeText(generatedContent).then(() => {
-    log('📋 已複製到剪貼簿', 'success');
-  });
+  navigator.clipboard.writeText(TeacherTools.prepareDocument(generatedContent, MATH_SUBJECTS.includes(document.getElementById('subject').value))).then(() => {
+    log('已複製到剪貼簿', 'success');
+  }).catch(err => log('複製失敗：' + err.message, 'error'));
 }
 
 function copyAllOutput() {
   if (!generatedContent) {
-    log('❌ 尚無內容可複製', 'error');
+    log('尚無內容可複製', 'error');
     return;
   }
-  const tmp = document.createElement('div');
-  tmp.innerHTML = generatedContent;
-  const plainText = (tmp.innerText || tmp.textContent || '').trim();
+  const plainText = TeacherTools.plainText(generatedContent);
   navigator.clipboard.writeText(plainText).then(() => {
-    log('📋 已複製工作紙純文字至剪貼簿', 'success');
+    log('已複製工作紙純文字至剪貼簿', 'success');
   }).catch(err => {
-    log('❌ 複製失敗：' + err.message, 'error');
+    log('複製失敗：' + err.message, 'error');
   });
 }
 
 function printOutput() {
   if (!generatedContent) {
-    log('❌ 沒有可列印的內容', 'error');
+    log('沒有可列印的內容', 'error');
     return;
   }
   const w = window.open('', '_blank');
   if (!w) {
-    log('❌ 彈窗被瀏覽器封鎖，請允許彈窗後重試', 'error');
+    log('彈窗被瀏覽器封鎖，請允許彈窗後重試', 'error');
     return;
   }
-  // 數學類科目需注入 MathJax 才能渲染 LaTeX 公式
+  w.opener = null;
   const subject = document.getElementById('subject').value;
   const isMathSubjectNow = MATH_SUBJECTS.includes(subject);
-  let printHtml = generatedContent;
-  if (isMathSubjectNow) {
-    const mathjaxSnippet =
-      '<script>window.MathJax = { tex: { inlineMath: [["$","$"],["\\\\(","\\\\)"]], displayMath: [["$$","$$"],["\\\\[","\\\\]"]] }, svg: { fontCache: "global" }, startup: { typeset: true } };<\/script>' +
-      '<script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"><\/script>';
-    if (/<\/head>/i.test(printHtml)) {
-      printHtml = printHtml.replace(/<\/head>/i, mathjaxSnippet + '</head>');
-    } else if (/<body[^>]*>/i.test(printHtml)) {
-      printHtml = printHtml.replace(/<body[^>]*>/i, m => m + mathjaxSnippet);
-    } else {
-      printHtml = mathjaxSnippet + printHtml;
-    }
-  }
+  const printHtml = TeacherTools.prepareDocument(generatedContent, isMathSubjectNow);
+
   w.document.open();
   w.document.write(printHtml);
   w.document.close();
@@ -2237,24 +2158,29 @@ function printOutput() {
       w.focus();
       w.print();
     } catch (e) {
-      log('⚠️ 列印啟動失敗：' + e.message, 'error');
+      log('列印啟動失敗：' + e.message, 'error');
     }
   };
   // 若 MathJax 仍在載入，等它完成後再列印；否則直接列印
   if (isMathSubjectNow) {
     // 數學類科目：等 MathJax 排版完成後再列印
+    const deadline = Date.now() + 15000;
     const waitMath = () => {
       if (w.MathJax && w.MathJax.startup) {
         w.MathJax.startup.promise.then(triggerPrint).catch(() => setTimeout(triggerPrint, 1500));
-      } else {
+      } else if (Date.now() < deadline) {
         setTimeout(waitMath, 200);
+      } else {
+        log('公式元件未能載入；列印將保留原始公式文字。', 'error');
+        triggerPrint();
       }
     };
     setTimeout(waitMath, 300);
   } else {
-    w.onload = triggerPrint;
+    if (w.document.readyState === 'complete') setTimeout(triggerPrint, 200);
+    else w.onload = triggerPrint;
   }
-  log('🖨️ 已開啟列印視窗', 'success');
+  log('已開啟列印視窗', 'success');
 }
 </script>
 
